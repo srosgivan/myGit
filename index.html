@@ -424,14 +424,25 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbyJJaFcTrBXKPYOetwa81u5m9QGpYDSvxoWm5FCT9EZPOxaoOWAkaCT186pWctP8nhy/exec",
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbx0K3nXL-AufIvK_oE2I96wZ2eSNAIcm7sA3MqqeUg09FquxeGFcObLhGFvBjzNiQtm/exec",
             GEMINI_API_KEY: "", // Optional: leave blank to use the key inside Code.gs
             GROQ_API_KEY: "gsk_jksG6SyhEGtxxxxxxx"
         };
 
-        // Load configured URL (uses APP_CONFIG first, or localStorage override if edited in ⚙️)
-        let GAS_WEB_APP_URL = localStorage.getItem('goocambodia_gas_url') || 
-            (APP_CONFIG.GAS_WEB_APP_URL !== "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE" ? APP_CONFIG.GAS_WEB_APP_URL : "");
+        function isValidGasUrl(url) {
+            return Boolean(
+                url &&
+                url.startsWith("https://script.google.com/macros/s/") &&
+                !url.includes("YOUR_GOOGLE_APPS_SCRIPT") &&
+                !url.includes("xxxxx")
+            );
+        }
+
+        // Load configured URL (ignores placeholder URLs)
+        const storedGasUrl = localStorage.getItem('goocambodia_gas_url') || "";
+        let GAS_WEB_APP_URL = isValidGasUrl(storedGasUrl)
+            ? storedGasUrl
+            : (isValidGasUrl(APP_CONFIG.GAS_WEB_APP_URL) ? APP_CONFIG.GAS_WEB_APP_URL : "");
         let GEMINI_API_KEY = localStorage.getItem('goocambodia_gemini_key') || APP_CONFIG.GEMINI_API_KEY || "";
         let GROQ_API_KEY = localStorage.getItem('goocambodia_groq_key') || APP_CONFIG.GROQ_API_KEY || "";
         
@@ -614,7 +625,7 @@
 
         function selectSavedAccount(username) {
             const accounts = getSavedAccounts();
-            const found = accounts.find(acc => acc.username === username);
+            const found = accounts.find(acc => acc.username.toLowerCase() === String(username).toLowerCase());
             if (found) {
                 document.getElementById('username').value = found.username;
                 document.getElementById('password').value = found.password;
@@ -641,7 +652,7 @@
 
         function checkServerConfig() {
             const warn = document.getElementById('connection-warning');
-            if (!GAS_WEB_APP_URL) {
+            if (!isValidGasUrl(GAS_WEB_APP_URL)) {
                 warn.classList.remove('hidden');
             } else {
                 warn.classList.add('hidden');
@@ -1010,10 +1021,16 @@
                 } catch (e) {}
             }
 
-            if (!GAS_WEB_APP_URL) {
+            if (!isValidGasUrl(GAS_WEB_APP_URL)) {
                 if (icon) icon.classList.remove('fa-spin');
                 renderHistoryOnMap();
-                if (showFeedback) showToast("Set your Apps Script Web App URL in ⚙️ first.", "error");
+                if (legendEl) {
+                    legendEl.innerHTML = `<span class="text-rose-600 font-semibold"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Set valid Apps Script URL in ⚙️ to sync Google Sheet.</span>`;
+                }
+                if (showFeedback) {
+                    showToast("Invalid or missing Apps Script Web App URL. Click ⚙️ to paste your real /exec URL.", "error");
+                    toggleSettings();
+                }
                 return;
             }
 
@@ -1023,16 +1040,26 @@
             }
 
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 12000);
+            const timeoutId = setTimeout(() => controller.abort(), 15000);
 
             try {
                 const res = await fetch(GAS_WEB_APP_URL, {
                     method: "POST",
                     signal: controller.signal,
                     headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    body: JSON.stringify({ action: "getHistory", agentId: currentAgent.agentId })
+                    body: JSON.stringify({
+                        action: "getHistory",
+                        agentId: currentAgent.agentId,
+                        username: currentAgent.username || ""
+                    })
                 });
-                const json = await res.json();
+                const rawText = await res.text();
+                let json;
+                try {
+                    json = JSON.parse(rawText);
+                } catch (parseErr) {
+                    throw new Error("Server returned HTML instead of JSON. Check Apps Script deployment access = 'Anyone'.");
+                }
                 if (json.status === "success") {
                     cachedTracks = json.tracks || [];
                     cachedProperties = json.properties || [];
@@ -1051,11 +1078,11 @@
             } catch (err) {
                 console.warn("History load error:", err);
                 renderHistoryOnMap();
-                if (legendEl && cachedTracks.length === 0) {
-                    legendEl.innerHTML = `<span class="text-slate-400">Ready — live GPS tracking active.</span>`;
+                if (legendEl) {
+                    legendEl.innerHTML = `<span class="text-rose-500">Sync error: ${err.message}</span>`;
                 }
                 if (showFeedback) {
-                    showToast(err.name === "AbortError" ? "Map sync timed out (12s) — try again." : "Sync issue: " + err.message, "error");
+                    showToast(err.name === "AbortError" ? "Map sync timed out (15s) — try again." : "Sync error: " + err.message, "error");
                 }
             } finally {
                 clearTimeout(timeoutId);
