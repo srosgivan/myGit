@@ -398,7 +398,7 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbyJl8sYdyrv4kcvi7t4k7V5GaM9C1PLdaCeGQGbkp9R8A3sT7XxCGTFkv0pgS4T7cOw/exec",
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbyokm7q_7t9evhlHTVPeNUvdKy10ZtiOZBfxU0p8hrNSrULhJLez9X3qbMR0OEXMnX0/exec",
             GEMINI_API_KEY: "" // Optional: leave blank to use the key inside Code.gs
         };
 
@@ -961,6 +961,7 @@
         async function loadAgentHistory(showFeedback = false) {
             if (!currentAgent) return;
             const icon = document.getElementById('refresh-map-icon');
+            const legendEl = document.getElementById('route-legend');
             if (icon) icon.classList.add('fa-spin');
 
             if (!GAS_WEB_APP_URL) {
@@ -969,9 +970,13 @@
                 return;
             }
 
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 12000);
+
             try {
                 const res = await fetch(GAS_WEB_APP_URL, {
                     method: "POST",
+                    signal: controller.signal,
                     headers: { "Content-Type": "text/plain;charset=utf-8" },
                     body: JSON.stringify({ action: "getHistory", agentId: currentAgent.agentId })
                 });
@@ -981,12 +986,21 @@
                     cachedProperties = json.properties || [];
                     renderHistoryOnMap();
                     renderRecentPropertiesList();
-                    if (showFeedback) showToast("Map & route history synced!", "success");
+                    if (showFeedback) showToast(`Synced ${cachedTracks.length} route points & ${cachedProperties.length} properties!`, "success");
+                } else {
+                    throw new Error(json.message || "Failed to load map history");
                 }
             } catch (err) {
                 console.warn("History load error:", err);
                 renderHistoryOnMap();
+                if (legendEl && cachedTracks.length === 0) {
+                    legendEl.innerHTML = `<span class="text-slate-400">Ready — live GPS tracking active.</span>`;
+                }
+                if (showFeedback) {
+                    showToast(err.name === "AbortError" ? "Map sync timed out (12s) — try again." : "Sync issue: " + err.message, "error");
+                }
             } finally {
+                clearTimeout(timeoutId);
                 if (icon) icon.classList.remove('fa-spin');
             }
         }
