@@ -1201,14 +1201,48 @@
                     const lat = parseFloat(match[1]);
                     const lng = parseFloat(match[2]);
                     propPins++;
-                    const photoHtml = (prop.photoUrl && prop.photoUrl.startsWith("http"))
-                        ? `<br><a href="${prop.photoUrl}" target="_blank" style="color:#1D9BF0;font-weight:bold;">View Photo</a>`
-                        : "";
-                    L.marker([lat, lng]).addTo(mapLayerGroup).bindPopup(
-                        `<b>🏠 ${prop.propertyCode}</b> (${dayLabel})<br>` +
-                        `<b>Type:</b> ${prop.propertyType || "N/A"}<br>` +
-                        `<b>Phone:</b> ${prop.ownerPhone || "N/A"}<br>` +
-                        `<b>Note:</b> ${prop.remark || "-"}${photoHtml}`
+
+                    // Extract Google Drive file ID so we can render an inline thumbnail preview inside the popup
+                    let photoHtml = "";
+                    if (prop.photoUrl && prop.photoUrl.startsWith("http")) {
+                        const driveIdMatch = prop.photoUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || prop.photoUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+                        const thumbUrl = driveIdMatch
+                            ? `https://drive.google.com/thumbnail?id=${driveIdMatch[1]}&sz=w400`
+                            : prop.photoUrl;
+
+                        photoHtml = `
+                            <div style="margin-top:8px;">
+                                <a href="${prop.photoUrl}" target="_blank" style="display:block;">
+                                    <img src="${thumbUrl}" alt="${prop.propertyCode}" 
+                                         onerror="this.style.display='none'"
+                                         style="width:100%;max-height:140px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:4px;">
+                                </a>
+                                <a href="${prop.photoUrl}" target="_blank" style="color:#1D9BF0;font-weight:700;font-size:11px;text-decoration:none;">
+                                    <i class="fa-solid fa-up-right-from-square"></i> Open Full Photo in Drive
+                                </a>
+                            </div>`;
+                    }
+
+                    // Custom PROP-XXXX label badge on the map
+                    const propBadgeIcon = L.divIcon({
+                        className: 'custom-prop-pin',
+                        html: `<div style="background:#0f172a;color:#ffffff;border:2px solid #1D9BF0;border-radius:9999px;padding:2px 8px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);display:inline-flex;align-items:center;gap:3px;transform:translate(-35%,-50%);">
+                                <span>🏠</span><span>${prop.propertyCode}</span>
+                               </div>`,
+                        iconSize: [0, 0],
+                        iconAnchor: [0, 0]
+                    });
+
+                    L.marker([lat, lng], { icon: propBadgeIcon }).addTo(mapLayerGroup).bindPopup(
+                        `<div style="min-width:190px;max-width:230px;font-family:Inter,sans-serif;font-size:12px;line-height:1.45;">
+                            <div style="font-weight:800;color:#0f172a;font-size:13px;border-bottom:1px solid #e2e8f0;padding-bottom:4px;margin-bottom:5px;">
+                                🏠 ${prop.propertyCode} <span style="font-weight:500;color:#64748b;font-size:11px;">(${dayLabel})</span>
+                            </div>
+                            <div><b>Type:</b> ${prop.propertyType || "N/A"}</div>
+                            <div><b>Phone:</b> <a href="tel:${String(prop.ownerPhone || "").split('/')[0].trim()}" style="color:#1D9BF0;font-weight:600;">${prop.ownerPhone || "N/A"}</a></div>
+                            <div><b>Note:</b> ${prop.remark || "-"}</div>
+                            ${photoHtml}
+                        </div>`
                     );
                 }
             });
