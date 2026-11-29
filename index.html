@@ -77,6 +77,11 @@
                     <input type="password" id="gemini-key-input" placeholder="AIzaSy..." 
                         class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9BF0]">
                 </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Groq API Key (Fast Vision Backup)</label>
+                    <input type="password" id="groq-key-input" placeholder="gsk_..." 
+                        class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9BF0]">
+                </div>
                 <div class="flex gap-2 pt-2">
                     <button onclick="saveSettings()" class="flex-1 bg-[#1D9BF0] hover:bg-sky-600 text-white font-semibold py-2.5 rounded-xl text-sm transition">
                         Save Configuration
@@ -419,14 +424,16 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbw0QSIaRbikEcE8Rt29AZaO4CUZ4P1TjADiJ5lWaN9etI6aVzgbHpdUUd2mBR4abPpD/exec",
-            GEMINI_API_KEY: "" // Optional: leave blank to use the key inside Code.gs
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbztDV2KOx_eWNz0LdYnFRqoOeBu5PrT2XwpRPF_b1ZJ2JXGeT_RdHliTMCAIOXXB26t/exec",
+            GEMINI_API_KEY: "", // Optional: leave blank to use the key inside Code.gs
+            GROQ_API_KEY: "gsk_jksG6SyhEGtxxxxxxx"
         };
 
         // Load configured URL (uses APP_CONFIG first, or localStorage override if edited in ⚙️)
         let GAS_WEB_APP_URL = localStorage.getItem('goocambodia_gas_url') || 
             (APP_CONFIG.GAS_WEB_APP_URL !== "YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE" ? APP_CONFIG.GAS_WEB_APP_URL : "");
         let GEMINI_API_KEY = localStorage.getItem('goocambodia_gemini_key') || APP_CONFIG.GEMINI_API_KEY || "";
+        let GROQ_API_KEY = localStorage.getItem('goocambodia_groq_key') || APP_CONFIG.GROQ_API_KEY || "";
         
         let currentAgent = null;
         let isTracking = false;
@@ -479,6 +486,7 @@
             renderSavedAccountsUI();
             document.getElementById('gas-url-input').value = GAS_WEB_APP_URL;
             document.getElementById('gemini-key-input').value = GEMINI_API_KEY;
+            document.getElementById('groq-key-input').value = GROQ_API_KEY;
             checkServerConfig();
 
             // Close saved-accounts dropdown when clicking outside
@@ -724,12 +732,15 @@
         function saveSettings() {
             const inputUrl = document.getElementById('gas-url-input').value.trim();
             const inputGemini = document.getElementById('gemini-key-input').value.trim();
+            const inputGroq = document.getElementById('groq-key-input').value.trim();
             
             GAS_WEB_APP_URL = inputUrl;
             GEMINI_API_KEY = inputGemini;
+            GROQ_API_KEY = inputGroq;
             
             localStorage.setItem('goocambodia_gas_url', inputUrl);
             localStorage.setItem('goocambodia_gemini_key', inputGemini);
+            localStorage.setItem('goocambodia_groq_key', inputGroq);
             
             checkServerConfig();
             toggleSettings();
@@ -1423,55 +1434,62 @@
         function applyListingTypesFromAI(listingTypesRaw) {
             if (!listingTypesRaw) return false;
             const text = Array.isArray(listingTypesRaw) ? listingTypesRaw.join(" ") : String(listingTypesRaw);
-            const lower = text.toLowerCase();
-            const isSale = text.includes("លក់") || lower.includes("sale") || lower.includes("sell");
-            const isRent = text.includes("ជួល") || lower.includes("rent") || lower.includes("lease");
+            const hasSale = /លក់|sale|sell/i.test(text);
+            const hasRent = /ជួល|rent|lease/i.test(text);
 
-            if (isSale || isRent) {
-                document.getElementById('listing-sale').checked = isSale;
-                document.getElementById('listing-rent').checked = isRent;
-                document.getElementById('ai-listing-badge').classList.remove('hidden');
+            if (hasSale || hasRent) {
+                document.getElementById('listing-sale').checked = hasSale;
+                document.getElementById('listing-rent').checked = hasRent;
+                const badge = document.getElementById('ai-listing-badge');
+                if (badge) badge.classList.remove('hidden');
                 return true;
             }
             return false;
         }
 
-        function matchPropertyTypeFromAI(aiType) {
+        function matchPropertyTypeFromAI(aiTypeRaw) {
+            if (!aiTypeRaw) return false;
+            const aiType = String(aiTypeRaw).trim().toLowerCase();
             if (!aiType) return false;
-            const select = document.getElementById('property-type');
-            const target = String(aiType).trim().toLowerCase();
 
-            // 1. Exact or substring match against loaded param!A2:A20 options
+            const select = document.getElementById('property-type');
+            let matchedIndex = -1;
+
             for (let i = 0; i < select.options.length; i++) {
-                const optVal = select.options[i].value.toLowerCase();
-                const optText = select.options[i].text.toLowerCase();
-                if (optVal && (optVal.includes(target) || target.includes(optVal) || optText.includes(target) || target.includes(optText))) {
-                    select.selectedIndex = i;
-                    document.getElementById('ai-type-badge').classList.remove('hidden');
-                    return true;
+                const optText = select.options[i].value.toLowerCase();
+                if (optText === aiType || optText.includes(aiType) || aiType.includes(optText)) {
+                    matchedIndex = i;
+                    break;
                 }
             }
 
-            // 2. Bilingual Khmer <-> English keyword fallback matching
-            const keywordGroups = [
-                ["shophouse", "flat", "ផ្ទះល្វែង", "ផ្ទះ"],
-                ["villa", "វីឡា"],
-                ["condo", "apartment", "ខុនដូ", "អាផាតមិន"],
-                ["commercial", "office", "ការិយាល័យ", "អគារ"],
-                ["warehouse", "land", "ឃ្លាំង", "ដី"]
-            ];
-
-            for (const group of keywordGroups) {
-                if (group.some(kw => target.includes(kw))) {
-                    for (let i = 0; i < select.options.length; i++) {
-                        const optCombined = (select.options[i].value + " " + select.options[i].text).toLowerCase();
-                        if (group.some(kw => optCombined.includes(kw))) {
-                            select.selectedIndex = i;
-                            document.getElementById('ai-type-badge').classList.remove('hidden');
-                            return true;
+            if (matchedIndex === -1) {
+                const keywordMap = [
+                    { keys: ["shophouse", "flat", "ផ្ទះល្វែង", "house", "ផ្ទះ"], match: ["shophouse", "flat", "ផ្ទះ"] },
+                    { keys: ["villa", "វីឡា"], match: ["villa", "វីឡា"] },
+                    { keys: ["condo", "apartment", "ខុនដូ", "room", "បន្ទប់"], match: ["condo", "apartment", "ខុនដូ", "room"] },
+                    { keys: ["office", "commercial", "ការិយាល័យ", "shop", "ហាង"], match: ["commercial", "office", "ការិយាល័យ"] },
+                    { keys: ["warehouse", "land", "ឃ្លាំង", "ដី"], match: ["warehouse", "land", "ឃ្លាំង", "ដី"] }
+                ];
+                for (const group of keywordMap) {
+                    if (group.keys.some(k => aiType.includes(k))) {
+                        for (let i = 0; i < select.options.length; i++) {
+                            const optText = select.options[i].value.toLowerCase();
+                            if (group.match.some(m => optText.includes(m))) {
+                                matchedIndex = i;
+                                break;
+                            }
                         }
+                        if (matchedIndex !== -1) break;
                     }
                 }
+            }
+
+            if (matchedIndex !== -1) {
+                select.selectedIndex = matchedIndex;
+                const badge = document.getElementById('ai-type-badge');
+                if (badge) badge.classList.remove('hidden');
+                return true;
             }
             return false;
         }
@@ -1497,55 +1515,128 @@
                 let extracted = null;
                 let sourceTag = "AI";
 
-                // Pass available Property Type options so Gemini picks the exact matching option
+                // Pass available Property Type options so AI picks the exact matching option
                 const selectEl = document.getElementById('property-type');
                 const availableTypes = Array.from(selectEl.options)
                     .map(o => o.value)
                     .filter(v => v !== "")
                     .join(", ");
 
-                try {
-                    if (GEMINI_API_KEY) {
-                        const fastModels = ["gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
-                        let lastErr = null;
-
-                        for (const modelName of fastModels) {
-                            if (abortController.signal.aborted) throw new Error("TIMEOUT_20S");
-                            try {
-                                const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
-                                const response = await fetch(url, {
-                                    method: "POST",
-                                    signal: abortController.signal,
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({
-                                        contents: [{
-                                            parts: [
-                                                { text: `Carefully inspect this Cambodian property sign photo (including Khmer & English text, small print, corners, or handwritten numbers). Extract:
+                const visionPrompt = `Carefully inspect this Cambodian property sign photo (including Khmer & English text, small print, corners, or handwritten numbers). Extract:
 1. All Cambodian phone numbers (starting with 01-09 or +855, 8 to 10 digits) separated by ' / '.
 2. Listing purpose ("លក់" if For Sale / លក់, "ជួល" if For Rent / ជួល, or "លក់ / ជួល" if both are shown on the sign).
 3. Property type matching one of: [${availableTypes || "Shophouse / Flat, Villa, Condo / Apartment, Commercial / Office, Warehouse / Land"}].
 4. Brief price/size note.
-Return JSON only: {"phones":"","listingTypes":"","propertyType":"","summary":""}` },
-                                                { inlineData: { mimeType: "image/jpeg", data: base64Image } }
-                                            ]
-                                        }],
-                                        generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 350 }
-                                    })
-                                });
-                                const result = await response.json();
-                                if (!response.ok || result.error) {
-                                    throw new Error(result.error?.message || `HTTP ${response.status}`);
-                                }
-                                const textResponse = result.candidates?.[0]?.content?.parts?.[0]?.text;
-                                if (textResponse) {
-                                    extracted = extractCleanJson(textResponse);
-                                    break;
-                                }
-                            } catch (e) {
+Return JSON only: {"phones":"","listingTypes":"","propertyType":"","summary":""}`;
+
+                try {
+                    if (GEMINI_API_KEY || GROQ_API_KEY) {
+                        let lastErr = null;
+
+                        // 1. Try Gemini direct if key is configured
+                        if (GEMINI_API_KEY) {
+                            const fastModels = ["gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
+                            for (const modelName of fastModels) {
                                 if (abortController.signal.aborted) throw new Error("TIMEOUT_20S");
-                                lastErr = e;
+                                try {
+                                    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
+                                    const response = await fetch(url, {
+                                        method: "POST",
+                                        signal: abortController.signal,
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({
+                                            contents: [{
+                                                parts: [
+                                                    { text: visionPrompt },
+                                                    { inlineData: { mimeType: "image/jpeg", data: base64Image } }
+                                                ]
+                                            }],
+                                            generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 350 }
+                                        })
+                                    });
+                                    const result = await response.json();
+                                    if (!response.ok || result.error) {
+                                        throw new Error(result.error?.message || `HTTP ${response.status}`);
+                                    }
+                                    const textResponse = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                                    if (textResponse) {
+                                        extracted = extractCleanJson(textResponse);
+                                        sourceTag = "Gemini AI";
+                                        break;
+                                    }
+                                } catch (e) {
+                                    if (abortController.signal.aborted) throw new Error("TIMEOUT_20S");
+                                    lastErr = e;
+                                }
                             }
                         }
+
+                        // 2. Try Groq Llama 4 Vision direct if Gemini didn't succeed
+                        if (!extracted && GROQ_API_KEY) {
+                            const groqModels = [
+                                "meta-llama/llama-4-scout-17b-16e-instruct",
+                                "meta-llama/llama-4-maverick-17b-128e-instruct"
+                            ];
+                            for (const groqModel of groqModels) {
+                                if (abortController.signal.aborted) throw new Error("TIMEOUT_20S");
+                                try {
+                                    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                                        method: "POST",
+                                        signal: abortController.signal,
+                                        headers: {
+                                            "Content-Type": "application/json",
+                                            "Authorization": `Bearer ${GROQ_API_KEY}`
+                                        },
+                                        body: JSON.stringify({
+                                            model: groqModel,
+                                            temperature: 0.1,
+                                            max_tokens: 350,
+                                            response_format: { type: "json_object" },
+                                            messages: [{
+                                                role: "user",
+                                                content: [
+                                                    { type: "text", text: visionPrompt },
+                                                    { type: "image_url", image_url: { url: "data:image/jpeg;base64," + base64Image } }
+                                                ]
+                                            }]
+                                        })
+                                    });
+                                    const result = await response.json();
+                                    if (!response.ok || result.error) {
+                                        throw new Error(result.error?.message || `HTTP ${response.status}`);
+                                    }
+                                    const content = result.choices?.[0]?.message?.content;
+                                    if (content) {
+                                        extracted = extractCleanJson(content);
+                                        sourceTag = "Groq Vision";
+                                        break;
+                                    }
+                                } catch (e) {
+                                    if (abortController.signal.aborted) throw new Error("TIMEOUT_20S");
+                                    lastErr = e;
+                                }
+                            }
+                        }
+
+                        // 3. If direct keys failed and Apps Script URL exists, try backend relay
+                        if (!extracted && GAS_WEB_APP_URL) {
+                            const res = await fetch(GAS_WEB_APP_URL, {
+                                method: "POST",
+                                signal: abortController.signal,
+                                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                                body: JSON.stringify({
+                                    action: "analyzeSign",
+                                    photoBase64: base64Image,
+                                    availablePropertyTypes: availableTypes
+                                })
+                            });
+                            const resJson = await res.json();
+                            if (resJson.status === "success" && resJson.data) {
+                                extracted = resJson.data;
+                                sourceTag = resJson.modelUsed && resJson.modelUsed.includes("llama") ? "Groq Vision" : "Gemini AI";
+                            }
+                        }
+
                         if (!extracted && lastErr) throw lastErr;
 
                     } else if (GAS_WEB_APP_URL) {
@@ -1562,6 +1653,7 @@ Return JSON only: {"phones":"","listingTypes":"","propertyType":"","summary":""}
                         const resJson = await res.json();
                         if (resJson.status === "success" && resJson.data) {
                             extracted = resJson.data;
+                            sourceTag = resJson.modelUsed && resJson.modelUsed.includes("llama") ? "Groq Vision" : "Gemini AI";
                         } else {
                             throw new Error(resJson.message || "Cloud AI busy.");
                         }
