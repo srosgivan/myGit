@@ -122,8 +122,23 @@
                         <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
                             <i class="fa-solid fa-user"></i>
                         </span>
-                        <input type="text" id="username" required autocomplete="username" placeholder="Enter your username"
-                            class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9BF0] focus:bg-white transition">
+                        <input type="text" id="username" name="username" list="saved-usernames" required autocomplete="username" placeholder="Enter or select saved username"
+                            onfocus="showSavedAccountsDropdown()" oninput="handleUsernameAutoFill(this.value)"
+                            class="w-full pl-10 pr-9 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9BF0] focus:bg-white transition">
+                        <button type="button" id="toggle-saved-accounts-btn" onclick="toggleSavedAccountsDropdown()" title="Saved Accounts"
+                            class="hidden absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-[#1D9BF0]">
+                            <i class="fa-solid fa-chevron-down text-xs"></i>
+                        </button>
+                        <datalist id="saved-usernames"></datalist>
+                    </div>
+
+                    <!-- Remembered Accounts Quick-Picker -->
+                    <div id="saved-accounts-dropdown" class="hidden mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden z-20">
+                        <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                            <span><i class="fa-solid fa-clock-rotate-left text-[#1D9BF0] mr-1"></i> Remembered Accounts</span>
+                            <button type="button" onclick="hideSavedAccountsDropdown()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                        <div id="saved-accounts-list" class="max-h-40 overflow-y-auto divide-y divide-slate-100"></div>
                     </div>
                 </div>
 
@@ -133,9 +148,16 @@
                         <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
                             <i class="fa-solid fa-lock"></i>
                         </span>
-                        <input type="password" id="password" required autocomplete="current-password" placeholder="Enter your password"
+                        <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="Enter your password"
                             class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9BF0] focus:bg-white transition">
                     </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-0.5">
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600">
+                        <input type="checkbox" id="remember-account-checkbox" checked class="w-4 h-4 rounded border-slate-300 text-[#1D9BF0] focus:ring-[#1D9BF0]">
+                        <span>Remember account for quick login</span>
+                    </label>
                 </div>
 
                 <button type="submit" id="login-btn" class="w-full bg-[#1D9BF0] hover:bg-sky-600 active:scale-[0.99] text-white font-bold py-3.5 rounded-xl shadow-lg shadow-sky-500/25 transition flex items-center justify-center gap-2 mt-2">
@@ -172,6 +194,9 @@
                 </div>
             </div>
             <div class="flex items-center gap-1 shrink-0">
+                <button onclick="reloadWebApp()" class="p-2.5 text-sky-400 hover:text-white rounded-lg hover:bg-slate-800 transition" title="Reload Web App">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
                 <button onclick="toggleSettings()" class="p-2.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition" title="Settings">
                     <i class="fa-solid fa-gear"></i>
                 </button>
@@ -430,9 +455,20 @@
 
         window.onload = () => {
             setupPwaInstall();
+            renderSavedAccountsUI();
             document.getElementById('gas-url-input').value = GAS_WEB_APP_URL;
             document.getElementById('gemini-key-input').value = GEMINI_API_KEY;
             checkServerConfig();
+
+            // Close saved-accounts dropdown when clicking outside
+            document.addEventListener('click', (evt) => {
+                const dropdown = document.getElementById('saved-accounts-dropdown');
+                const userInput = document.getElementById('username');
+                const toggleBtn = document.getElementById('toggle-saved-accounts-btn');
+                if (dropdown && !dropdown.contains(evt.target) && evt.target !== userInput && !toggleBtn.contains(evt.target)) {
+                    dropdown.classList.add('hidden');
+                }
+            });
 
             // Restore persistent agent session across page refreshes / pull-to-refresh
             const savedAgentRaw = localStorage.getItem('goocambodia_logged_in_agent');
@@ -443,6 +479,136 @@
                         loginSuccess(savedAgent, true);
                         return;
                     }
+                } catch (e) {
+                    localStorage.removeItem('goocambodia_logged_in_agent');
+                }
+            }
+
+            fetchSingleLocation(false);
+        };
+
+        // ==========================================
+        // REMEMBERED ACCOUNTS & AUTO-FILL HELPERS
+        // ==========================================
+        function getSavedAccounts() {
+            try {
+                const raw = localStorage.getItem('goocambodia_saved_accounts');
+                const list = raw ? JSON.parse(raw) : [];
+                return Array.isArray(list) ? list : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveAccountCredentials(username, password, fullName = "") {
+            if (!username || !password) return;
+            const list = getSavedAccounts().filter(acc => acc.username.toLowerCase() !== username.toLowerCase());
+            list.unshift({
+                username: username,
+                password: password,
+                fullName: fullName || username,
+                lastUsed: new Date().toISOString()
+            });
+            localStorage.setItem('goocambodia_saved_accounts', JSON.stringify(list.slice(0, 10)));
+            renderSavedAccountsUI();
+        }
+
+        function removeSavedAccount(evt, username) {
+            evt.stopPropagation();
+            const updated = getSavedAccounts().filter(acc => acc.username !== username);
+            localStorage.setItem('goocambodia_saved_accounts', JSON.stringify(updated));
+            renderSavedAccountsUI();
+            showToast(`Removed saved account "${username}"`, "info");
+        }
+
+        function renderSavedAccountsUI() {
+            const accounts = getSavedAccounts();
+            const datalist = document.getElementById('saved-usernames');
+            const listContainer = document.getElementById('saved-accounts-list');
+            const toggleBtn = document.getElementById('toggle-saved-accounts-btn');
+
+            if (datalist) {
+                datalist.innerHTML = accounts
+                    .map(acc => `<option value="${acc.username.replace(/"/g, '&quot;')}">${acc.fullName || acc.username}</option>`)
+                    .join("");
+            }
+
+            if (toggleBtn) {
+                if (accounts.length > 0) {
+                    toggleBtn.classList.remove('hidden');
+                } else {
+                    toggleBtn.classList.add('hidden');
+                }
+            }
+
+            if (listContainer) {
+                if (accounts.length === 0) {
+                    listContainer.innerHTML = `<div class="px-3 py-2.5 text-xs text-slate-400 text-center">No remembered accounts yet.</div>`;
+                } else {
+                    listContainer.innerHTML = accounts.map(acc => `
+                        <div onclick="selectSavedAccount('${acc.username.replace(/'/g, "\\'")}')" 
+                            class="px-3 py-2.5 hover:bg-sky-50 cursor-pointer flex items-center justify-between transition">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="w-7 h-7 rounded-full bg-sky-100 text-[#1D9BF0] font-bold text-xs flex items-center justify-center shrink-0">
+                                    ${(acc.fullName || acc.username).charAt(0).toUpperCase()}
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-slate-800 truncate">${acc.fullName || acc.username}</div>
+                                    <div class="text-[11px] text-slate-400 truncate">@${acc.username} • ••••••••</div>
+                                </div>
+                            </div>
+                            <button type="button" onclick="removeSavedAccount(event, '${acc.username.replace(/'/g, "\\'")}')" 
+                                title="Forget account" class="text-slate-300 hover:text-rose-500 p-1.5">
+                                <i class="fa-solid fa-trash-can text-xs"></i>
+                            </button>
+                        </div>
+                    `).join("");
+                }
+            }
+        }
+
+        function showSavedAccountsDropdown() {
+            const accounts = getSavedAccounts();
+            if (accounts.length > 0) {
+                document.getElementById('saved-accounts-dropdown').classList.remove('hidden');
+            }
+        }
+
+        function hideSavedAccountsDropdown() {
+            document.getElementById('saved-accounts-dropdown').classList.add('hidden');
+        }
+
+        function toggleSavedAccountsDropdown() {
+            const dropdown = document.getElementById('saved-accounts-dropdown');
+            dropdown.classList.toggle('hidden');
+        }
+
+        function selectSavedAccount(username) {
+            const accounts = getSavedAccounts();
+            const found = accounts.find(acc => acc.username === username);
+            if (found) {
+                document.getElementById('username').value = found.username;
+                document.getElementById('password').value = found.password;
+                hideSavedAccountsDropdown();
+                showToast(`Selected ${found.fullName || found.username}`, "info");
+            }
+        }
+
+        function handleUsernameAutoFill(typedValue) {
+            if (!typedValue) return;
+            const accounts = getSavedAccounts();
+            const exactMatch = accounts.find(acc => acc.username.toLowerCase() === typedValue.trim().toLowerCase());
+            if (exactMatch) {
+                document.getElementById('password').value = exactMatch.password;
+            }
+        }
+
+        function reloadWebApp() {
+            showToast("Reloading Goo Cambodia Agent App...", "info");
+            setTimeout(() => {
+                window.location.reload();
+            }, 300);
+        }
                 } catch (e) {
                     localStorage.removeItem('goocambodia_logged_in_agent');
                 }
@@ -615,6 +781,10 @@
                 });
                 const res = await response.json();
                 if (res.status === "success") {
+                    const shouldRemember = document.getElementById('remember-account-checkbox')?.checked;
+                    if (shouldRemember) {
+                        saveAccountCredentials(username, password, res.agent?.fullName || username);
+                    }
                     loginSuccess(res.agent);
                 } else {
                     throw new Error(res.message || "Invalid username or password.");
