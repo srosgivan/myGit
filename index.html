@@ -280,7 +280,7 @@
                     </div>
 
                     <div id="route-legend" class="flex flex-wrap gap-1.5 text-[11px] text-slate-600">
-                        <span class="text-slate-400">Loading route history...</span>
+                        <span class="text-slate-400">Ready to sync route history.</span>
                     </div>
                 </div>
             </section>
@@ -424,7 +424,7 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbztDV2KOx_eWNz0LdYnFRqoOeBu5PrT2XwpRPF_b1ZJ2JXGeT_RdHliTMCAIOXXB26t/exec",
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbyJJaFcTrBXKPYOetwa81u5m9QGpYDSvxoWm5FCT9EZPOxaoOWAkaCT186pWctP8nhy/exec",
             GEMINI_API_KEY: "", // Optional: leave blank to use the key inside Code.gs
             GROQ_API_KEY: "gsk_jksG6SyhEGtxxxxxxx"
         };
@@ -994,12 +994,32 @@
             if (!currentAgent) return;
             const icon = document.getElementById('refresh-map-icon');
             const legendEl = document.getElementById('route-legend');
-            if (icon) icon.classList.add('fa-spin');
+            const cacheKey = `goocambodia_history_${currentAgent.agentId}`;
+
+            // 1. Render locally cached map history immediately (0ms wait)
+            if (cachedTracks.length === 0 && cachedProperties.length === 0) {
+                try {
+                    const cachedRaw = localStorage.getItem(cacheKey);
+                    if (cachedRaw) {
+                        const parsed = JSON.parse(cachedRaw);
+                        cachedTracks = parsed.tracks || [];
+                        cachedProperties = parsed.properties || [];
+                        renderHistoryOnMap();
+                        renderRecentPropertiesList();
+                    }
+                } catch (e) {}
+            }
 
             if (!GAS_WEB_APP_URL) {
                 if (icon) icon.classList.remove('fa-spin');
                 renderHistoryOnMap();
+                if (showFeedback) showToast("Set your Apps Script Web App URL in ⚙️ first.", "error");
                 return;
+            }
+
+            if (icon) icon.classList.add('fa-spin');
+            if (legendEl && cachedTracks.length === 0) {
+                legendEl.innerHTML = `<span class="text-sky-600"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Syncing map data...</span>`;
             }
 
             const controller = new AbortController();
@@ -1016,6 +1036,12 @@
                 if (json.status === "success") {
                     cachedTracks = json.tracks || [];
                     cachedProperties = json.properties || [];
+                    try {
+                        localStorage.setItem(cacheKey, JSON.stringify({
+                            tracks: cachedTracks,
+                            properties: cachedProperties
+                        }));
+                    } catch (e) {}
                     renderHistoryOnMap();
                     renderRecentPropertiesList();
                     if (showFeedback) showToast(`Synced ${cachedTracks.length} route points & ${cachedProperties.length} properties!`, "success");
