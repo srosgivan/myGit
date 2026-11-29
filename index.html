@@ -43,6 +43,10 @@
             70% { box-shadow: 0 0 0 14px rgba(29, 155, 240, 0); }
             100% { box-shadow: 0 0 0 0 rgba(29, 155, 240, 0); }
         }
+        .prop-pill-marker {
+            background: transparent !important;
+            border: none !important;
+        }
         #history-map { height: 280px; width: 100%; z-index: 1; }
     </style>
 </head>
@@ -428,7 +432,7 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycby-JVzJIrsIE5cz5IITPzCb-3biTeMmnbV31AQhiMfSAlNlTlHaDO4awEKKjOJjdTtC/exec",
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbyHKFjs1kJTo8jKphhZdyj2jMqIdKYeFbfDkGj4fMnt--gzFzJWzki9tJsPjlUJ48_N/exec",
             GEMINI_API_KEY: "", // Optional: leave blank to use the key inside Code.gs
             GROQ_API_KEY: "gsk_jksG6SyhEGtxxxxxxx"
         };
@@ -455,7 +459,6 @@
         let isTracking = false;
         let trackingInterval = null;
         let liveMapTickInterval = null;
-        let mapRefreshInterval = null;
         let geoWatchId = null;
         let pingCount = 0;
         let currentPhotoBase64 = null;      // Full HD (1024px) for Google Drive & crisp AI OCR
@@ -667,7 +670,7 @@
         }
 
         function extractCleanJson(rawText) {
-            if (!rawText) throw new Error("Empty response from Gemini");
+            if (!rawText) throw new Error("Empty response from AI");
             let cleaned = String(rawText).replace(/```json/gi, "").replace(/```/g, "").trim();
             const firstBrace = cleaned.indexOf("{");
             const lastBrace = cleaned.lastIndexOf("}");
@@ -722,7 +725,7 @@
                 detectedType = "Villa វីឡា";
             } else if (/ខុនដូ|អាផាតមិន|បន្ទប់|condo|apartment|room/i.test(text)) {
                 detectedType = "Condo / Apartment ខុនដូ";
-            } else if (/ការិយាល័យ|ហាង|អគារ|office|commercial|shop|building/i.test(text)) {
+            } else if (/តូប|ការិយាល័យ|ហាង|អគារ|office|commercial|shop|stall|booth|building/i.test(text)) {
                 detectedType = "Commercial / Office ការិយាល័យ";
             } else if (/ឃ្លាំង|រោងចក្រ|warehouse|factory/i.test(text)) {
                 detectedType = "Warehouse ឃ្លាំង";
@@ -734,122 +737,91 @@
                 phones: phones,
                 listingTypes: foundListings.join(" / "),
                 propertyType: detectedType,
-                summary: ""
+                summary: phones ? "Extracted via On-Device Khmer + English OCR" : ""
             };
         }
 
         // ==========================================
-        // RELATIVE DAY REMARK HELPER
+        // TOAST & SETTINGS HELPERS
         // ==========================================
-        const DAY_COLORS = {
-            "Today": "#10b981",
-            "Yesterday": "#3b82f6",
-            "2 days ago": "#8b5cf6",
-            "3 days ago": "#f59e0b",
-            "4 days ago": "#ec4899",
-            "5 days ago": "#14b8a6",
-            "6 days ago": "#f97316",
-            "Last week": "#6366f1",
-            "2 weeks ago": "#0ea5e9",
-            "3 weeks ago": "#84cc16",
-            "Last month": "#64748b",
-            "Older": "#94a3b8"
-        };
+        function showToast(message, type = "info") {
+            const container = document.getElementById('toast-container');
+            const icon = document.getElementById('toast-icon');
+            const msg = document.getElementById('toast-msg');
 
-        function getRelativeDayLabel(isoString) {
-            const date = new Date(isoString);
-            if (isNaN(date.getTime())) return "Today";
-            const now = new Date();
-            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            const startOfTarget = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-            const diffDays = Math.round((startOfToday - startOfTarget) / (1000 * 60 * 60 * 24));
+            msg.textContent = message;
+            icon.className = "fa-solid " + (
+                type === "success" ? "fa-circle-check text-emerald-400" :
+                type === "error" ? "fa-circle-exclamation text-rose-400" :
+                "fa-circle-info text-sky-400"
+            );
 
-            if (diffDays <= 0) return "Today";
-            if (diffDays === 1) return "Yesterday";
-            if (diffDays <= 6) return `${diffDays} days ago`;
-            if (diffDays <= 13) return "Last week";
-            if (diffDays <= 20) return "2 weeks ago";
-            if (diffDays <= 27) return "3 weeks ago";
-            if (diffDays <= 60) return "Last month";
-            return "Older";
+            container.classList.remove('opacity-0', '-translate-y-4');
+            container.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                container.classList.remove('opacity-100', 'translate-y-0');
+                container.classList.add('opacity-0', '-translate-y-4');
+            }, 3500);
         }
 
-        function getDayColor(label) {
-            return DAY_COLORS[label] || "#1D9BF0";
-        }
-
-        // ==========================================
-        // SETTINGS & TOAST NOTIFICATIONS
-        // ==========================================
         function toggleSettings() {
-            document.getElementById('settings-modal').classList.toggle('hidden');
+            const modal = document.getElementById('settings-modal');
+            modal.classList.toggle('hidden');
         }
 
         function saveSettings() {
             const url = document.getElementById('gas-url-input').value.trim();
-            const key = document.getElementById('gemini-key-input').value.trim();
-            const groq = document.getElementById('groq-key-input').value.trim();
+            const gKey = document.getElementById('gemini-key-input').value.trim();
+            const groqKey = document.getElementById('groq-key-input').value.trim();
+
             if (url && !isValidGasUrl(url)) {
                 showToast("URL must start with https://script.google.com/ and end with /exec", "error");
                 return;
             }
-            localStorage.setItem('goocambodia_gas_url', url);
-            localStorage.setItem('goocambodia_gemini_key', key);
-            localStorage.setItem('goocambodia_groq_key', groq);
+
             GAS_WEB_APP_URL = url;
-            GEMINI_API_KEY = key;
-            GROQ_API_KEY = groq;
+            GEMINI_API_KEY = gKey;
+            GROQ_API_KEY = groqKey;
+
+            localStorage.setItem('goocambodia_gas_url', url);
+            localStorage.setItem('goocambodia_gemini_key', gKey);
+            localStorage.setItem('goocambodia_groq_key', groqKey);
+
             checkServerConfig();
             toggleSettings();
-            showToast("Configuration saved! You can Sign In now.", "success");
-            if (currentAgent) {
-                loadPropertyTypes();
-                loadAgentHistory(true);
-            }
-        }
-
-        function showToast(msg, type = "info") {
-            const container = document.getElementById('toast-container');
-            const msgEl = document.getElementById('toast-msg');
-            const iconEl = document.getElementById('toast-icon');
-            msgEl.textContent = msg;
-            iconEl.className = type === "success" ? "fa-solid fa-circle-check text-emerald-400" :
-                               type === "error" ? "fa-solid fa-circle-xmark text-rose-400" :
-                               "fa-solid fa-circle-info text-sky-400";
-            container.classList.remove('opacity-0', '-translate-y-4');
-            setTimeout(() => container.classList.add('opacity-0', '-translate-y-4'), 3500);
+            showToast("Configuration saved!", "success");
         }
 
         // ==========================================
-        // 1. AGENT LOGIN & LOGOUT
+        // AUTHENTICATION & SESSION MANAGEMENT
         // ==========================================
         async function handleLogin(e) {
             e.preventDefault();
-            const username = document.getElementById('username').value.trim();
-            const password = document.getElementById('password').value.trim();
-            const rememberMe = document.getElementById('remember-account-checkbox').checked;
-            const btn = document.getElementById('login-btn');
-
             if (!isValidGasUrl(GAS_WEB_APP_URL)) {
+                showToast("Please configure your Google Apps Script Web App URL first.", "error");
                 toggleSettings();
-                showToast("Step 1: Paste your Google Apps Script /exec URL and click Save Configuration.", "error");
                 return;
             }
 
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value.trim();
+            const remember = document.getElementById('remember-account-checkbox').checked;
+            const btn = document.getElementById('login-btn');
+
             btn.disabled = true;
-            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verifying...`;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Signing In...</span>`;
 
             try {
-                const loginLocation = document.getElementById('property-location')?.value || "";
+                const locStr = latestCoords ? `${latestCoords.lat.toFixed(5)}, ${latestCoords.lng.toFixed(5)}` : "";
                 const res = await fetch(GAS_WEB_APP_URL, {
-                    method: 'POST',
-                    redirect: 'follow',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    method: "POST",
                     body: JSON.stringify({
-                        action: 'login',
-                        username,
-                        password,
-                        location: loginLocation
+                        action: "login",
+                        username: username,
+                        password: password,
+                        location: locStr
                     })
                 });
                 const rawText = await res.text();
@@ -857,64 +829,58 @@
                 try {
                     data = JSON.parse(rawText);
                 } catch (parseErr) {
-                    throw new Error("Server returned HTML instead of JSON. Make sure Web App is deployed with 'Who has access: Anyone'.");
+                    throw new Error("Server returned HTML instead of JSON. Ensure Apps Script is deployed as 'Anyone'.");
                 }
 
-                if (data.status === 'success') {
-                    if (rememberMe) {
-                        saveAccountCredentials(username, password, data.agent?.fullName || username);
+                if (data.status === "success" && data.agent) {
+                    if (remember) {
+                        saveAccountCredentials(username, password, data.agent.fullName);
                     }
+                    localStorage.setItem('goocambodia_logged_in_agent', JSON.stringify(data.agent));
                     loginSuccess(data.agent, false);
                 } else {
-                    showToast(data.message || "Invalid username or password", "error");
+                    showToast(data.message || "Invalid username or password.", "error");
                 }
             } catch (err) {
-                showToast(err.message || "Connection error. Check Web App URL & 'Anyone' permission.", "error");
+                showToast("Login failed: " + err.message, "error");
             } finally {
                 btn.disabled = false;
-                btn.innerHTML = `<span>Sign In</span><i class="fa-solid fa-arrow-right"></i>`;
+                btn.innerHTML = `<span>Sign In</span> <i class="fa-solid fa-arrow-right"></i>`;
             }
         }
 
-        function loginSuccess(agent, isRestored = false) {
+        function loginSuccess(agent, isSessionRestore = false) {
             currentAgent = agent;
-            localStorage.setItem('goocambodia_logged_in_agent', JSON.stringify(agent));
             document.getElementById('agent-name-display').textContent = agent.fullName || agent.username;
             document.getElementById('agent-id-display').textContent = `ID: ${agent.agentId}`;
+
             document.getElementById('login-screen').classList.add('hidden');
             document.getElementById('dashboard-screen').classList.remove('hidden');
 
-            if (!isRestored) {
+            if (!isSessionRestore) {
                 showToast(`Welcome back, ${agent.fullName || agent.username}!`, "success");
             }
 
-            initHistoryMap();
             loadPropertyTypes();
-            startAutoTracking();
+            initHistoryMap();
             loadAgentHistory(false);
-
-            if (mapRefreshInterval) clearInterval(mapRefreshInterval);
-            mapRefreshInterval = setInterval(() => loadAgentHistory(false), 60000);
+            startAutoTracking();
         }
 
         function logout() {
             stopAutoTracking();
-            if (mapRefreshInterval) clearInterval(mapRefreshInterval);
-            localStorage.removeItem('goocambodia_logged_in_agent');
             currentAgent = null;
-            hasInitialMapZoom = false;
-            lastMapInteractionAt = 0;
+            localStorage.removeItem('goocambodia_logged_in_agent');
             document.getElementById('dashboard-screen').classList.add('hidden');
             document.getElementById('login-screen').classList.remove('hidden');
-            document.getElementById('password').value = "";
-            showToast("Logged out & GPS tracking stopped.", "info");
+            showToast("Logged out successfully.", "info");
         }
 
         // ==========================================
-        // LOAD PROPERTY TYPES FROM SHEET "param" (A2:A20)
+        // LOAD DYNAMIC PROPERTY TYPES FROM "param" TAB
         // ==========================================
         async function loadPropertyTypes() {
-            const selectEl = document.getElementById('property-type');
+            const select = document.getElementById('property-type');
             const fallbackTypes = [
                 "Shophouse / Flat ផ្ទះល្វែង",
                 "Villa វីឡា",
@@ -924,116 +890,57 @@
                 "Land ដី"
             ];
 
-            if (!isValidGasUrl(GAS_WEB_APP_URL)) {
-                selectEl.innerHTML = fallbackTypes.map(t => `<option value="${t}">${t}</option>`).join("");
-                return;
-            }
-
             try {
                 const res = await fetch(GAS_WEB_APP_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify({ action: 'getParams' })
+                    method: "POST",
+                    body: JSON.stringify({ action: "getParams" })
                 });
                 const data = await res.json();
-                const list = (data.status === 'success' && Array.isArray(data.propertyTypes) && data.propertyTypes.length > 0)
+                const list = (data.status === "success" && Array.isArray(data.propertyTypes) && data.propertyTypes.length > 0)
                     ? data.propertyTypes
                     : fallbackTypes;
 
-                selectEl.innerHTML = list.map(t => `<option value="${t.replace(/"/g, '&quot;')}">${t}</option>`).join("");
+                select.innerHTML = list.map(t => `<option value="${t.replace(/"/g, '&quot;')}">${t}</option>`).join("");
             } catch (err) {
-                selectEl.innerHTML = fallbackTypes.map(t => `<option value="${t}">${t}</option>`).join("");
+                select.innerHTML = fallbackTypes.map(t => `<option value="${t}">${t}</option>`).join("");
             }
         }
 
         // ==========================================
-        // 2. LIVE 30-SECOND GPS TRACKING & LOCATION
+        // AUTOMATED 30s GPS TRACKING & 5s MAP REFRESH
         // ==========================================
-        function updateLocationUI(lat, lng, isApprox = false) {
-            latestCoords = { lat, lng };
-            approxLocationMode = isApprox;
-
-            const latStr = lat.toFixed(6);
-            const lngStr = lng.toFixed(6);
-            const mapsUrl = `https://maps.google.com/?q=${latStr},${lngStr}`;
-
-            document.getElementById('gps-coords').textContent = isApprox
-                ? `${latStr}, ${lngStr} (Network)`
-                : `${latStr}, ${lngStr}`;
-
-            const locInput = document.getElementById('property-location');
-            if (locInput) {
-                locInput.value = `${latStr}, ${lngStr} (${mapsUrl})`;
-            }
-
-            const helperText = document.getElementById('gps-helper-text');
-            if (helperText) {
-                if (isApprox) {
-                    helperText.textContent = "Using network approximate location. Enable device GPS for exact street accuracy.";
-                    helperText.classList.remove('hidden');
-                } else {
-                    helperText.classList.add('hidden');
-                }
-            }
-
-            updateLiveAgentMarker(lat, lng);
-        }
-
-        async function fetchApproxIpLocation() {
-            try {
-                const res = await fetch('https://ipapi.co/json/');
-                const data = await res.json();
-                if (data && data.latitude && data.longitude) {
-                    updateLocationUI(Number(data.latitude), Number(data.longitude), true);
-                    return true;
-                }
-            } catch (e) {}
-            updateLocationUI(11.5564, 104.9282, true);
-            return false;
-        }
-
-        function fetchSingleLocation(notifyUser = false) {
-            if (!navigator.geolocation) {
-                fetchApproxIpLocation();
-                return;
-            }
-            navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                    updateLocationUI(pos.coords.latitude, pos.coords.longitude, false);
-                    if (notifyUser) showToast("Exact GPS coordinates updated!", "success");
-                },
-                async () => {
-                    await fetchApproxIpLocation();
-                    if (notifyUser) showToast("GPS signal weak; using network location.", "info");
-                },
-                { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
-            );
-        }
-
-        // 30s Background Location Logging + 5s Interactive Map Refresh
         function startAutoTracking() {
-            if (isTracking) return;
+            stopAutoTracking();
             isTracking = true;
             pingCount = 0;
-            lastMapInteractionAt = 0;
 
-            if (navigator.geolocation) {
+            fetchSingleLocation(false).then(() => sendGpsPing());
+
+            if ("geolocation" in navigator) {
                 geoWatchId = navigator.geolocation.watchPosition(
-                    (pos) => updateLocationUI(pos.coords.latitude, pos.coords.longitude, false),
-                    () => { if (!latestCoords) fetchApproxIpLocation(); },
-                    { enableHighAccuracy: true, timeout: 15000, maximumAge: 4000 }
+                    (pos) => {
+                        approxLocationMode = false;
+                        latestCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                        updateLocationDisplay(latestCoords.lat, latestCoords.lng, false);
+                    },
+                    () => {},
+                    { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
                 );
-            } else {
-                fetchApproxIpLocation();
             }
 
-            // Send initial GPS ping and repeat every 30 seconds
-            setTimeout(() => sendGpsPing(), 1500);
-            trackingInterval = setInterval(() => sendGpsPing(), 30000);
+            // 30-second background location logging to TrackingLogs sheet
+            trackingInterval = setInterval(() => {
+                if (isTracking && currentAgent) {
+                    sendGpsPing();
+                }
+            }, 30000);
 
-            // Refresh live map position indicator every 5s; auto-center at zoom 17 if idle for >= 5s
-            if (liveMapTickInterval) clearInterval(liveMapTickInterval);
-            liveMapTickInterval = setInterval(() => refreshLiveMapPosition(), 5000);
+            // 5-second interactive map position refresh & inactivity auto-center
+            liveMapTickInterval = setInterval(() => {
+                if (isTracking && currentAgent) {
+                    refreshLiveMapPosition();
+                }
+            }, 5000);
         }
 
         function stopAutoTracking() {
@@ -1046,125 +953,197 @@
                 clearInterval(liveMapTickInterval);
                 liveMapTickInterval = null;
             }
-            if (geoWatchId !== null && navigator.geolocation) {
+            if (geoWatchId !== null && "geolocation" in navigator) {
                 navigator.geolocation.clearWatch(geoWatchId);
                 geoWatchId = null;
             }
         }
 
-        function shouldAutoCenterMap() {
-            return (Date.now() - lastMapInteractionAt) >= 5000;
+        async function fetchSingleLocation(userTriggered = false) {
+            const helper = document.getElementById('gps-helper-text');
+            if ("geolocation" in navigator) {
+                return new Promise((resolve) => {
+                    navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                            approxLocationMode = false;
+                            latestCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                            updateLocationDisplay(latestCoords.lat, latestCoords.lng, false);
+                            if (helper) helper.classList.add('hidden');
+                            if (userTriggered) showToast("GPS location updated!", "success");
+                            resolve(latestCoords);
+                        },
+                        async () => {
+                            const ipCoords = await fallbackIpGeolocation();
+                            resolve(ipCoords);
+                        },
+                        { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+                    );
+                });
+            } else {
+                return await fallbackIpGeolocation();
+            }
         }
 
-        function refreshLiveMapPosition() {
-            if (!currentAgent || !historyMap) return;
-            const autoCenter = shouldAutoCenterMap();
-
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(
-                    (pos) => {
-                        updateLocationUI(pos.coords.latitude, pos.coords.longitude, false);
-                        if (autoCenter) {
-                            historyMap.setView([pos.coords.latitude, pos.coords.longitude], 17);
-                        }
-                    },
-                    () => {
-                        if (latestCoords) {
-                            updateLiveAgentMarker(latestCoords.lat, latestCoords.lng);
-                            if (autoCenter) {
-                                historyMap.setView([latestCoords.lat, latestCoords.lng], 17);
-                            }
-                        }
-                    },
-                    { enableHighAccuracy: true, timeout: 4000, maximumAge: 3000 }
-                );
-            } else if (latestCoords) {
-                updateLiveAgentMarker(latestCoords.lat, latestCoords.lng);
-                if (autoCenter) {
-                    historyMap.setView([latestCoords.lat, latestCoords.lng], 17);
+        async function fallbackIpGeolocation() {
+            const helper = document.getElementById('gps-helper-text');
+            try {
+                const res = await fetch("https://ipapi.co/json/");
+                const data = await res.json();
+                if (data && data.latitude && data.longitude) {
+                    approxLocationMode = true;
+                    latestCoords = { lat: Number(data.latitude), lng: Number(data.longitude) };
+                    updateLocationDisplay(latestCoords.lat, latestCoords.lng, true);
+                    if (helper) {
+                        helper.textContent = "Using approximate IP network location (enable device GPS for exact pin).";
+                        helper.classList.remove('hidden');
+                    }
+                    return latestCoords;
                 }
-            }
+            } catch (e) {}
+            return latestCoords;
+        }
+
+        function updateLocationDisplay(lat, lng, isApprox = false) {
+            const coordsEl = document.getElementById('gps-coords');
+            const propLocEl = document.getElementById('property-location');
+            const formatted = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+            const mapsUrl = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+
+            if (coordsEl) coordsEl.textContent = formatted + (isApprox ? " (IP)" : "");
+            if (propLocEl) propLocEl.value = `${formatted} | ${mapsUrl}`;
+
+            updateLiveAgentMarker(lat, lng);
         }
 
         async function sendGpsPing() {
             if (!currentAgent || !isValidGasUrl(GAS_WEB_APP_URL)) return;
-            if (!latestCoords) await fetchApproxIpLocation();
+            if (!latestCoords) await fetchSingleLocation(false);
             if (!latestCoords) return;
 
-            const latStr = latestCoords.lat.toFixed(6);
-            const lngStr = latestCoords.lng.toFixed(6);
-            const mapsUrl = `https://maps.google.com/?q=${latStr},${lngStr}`;
+            const lat = latestCoords.lat.toFixed(6);
+            const lng = latestCoords.lng.toFixed(6);
+            const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
 
             try {
                 await fetch(GAS_WEB_APP_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    method: "POST",
                     body: JSON.stringify({
-                        action: 'track',
+                        action: "track",
                         agentId: currentAgent.agentId,
                         agentName: currentAgent.fullName || currentAgent.username,
-                        lat: latStr,
-                        lng: lngStr,
+                        lat: lat,
+                        lng: lng,
                         mapsUrl: mapsUrl
                     })
                 });
                 pingCount++;
-                document.getElementById('gps-ping-count').textContent = `${pingCount} pings sent`;
+                document.getElementById('gps-ping-count').textContent = `${pingCount} ping${pingCount === 1 ? '' : 's'} sent`;
                 document.getElementById('gps-last-sync').textContent = new Date().toLocaleTimeString();
-            } catch (e) {}
+
+                // Append to local cached tracks for instant route updates
+                cachedTracks.push({ timestamp: new Date().toISOString(), lat: Number(lat), lng: Number(lng) });
+                renderRouteAndPropertiesOnMap();
+            } catch (err) {}
         }
 
         // ==========================================
-        // 3. LEAFLET MAP & ROUTE / PROPERTY HISTORY
+        // INTERACTIVE ROUTE & PROPERTY MAP (LEAFLET)
         // ==========================================
         function initHistoryMap() {
-            if (historyMap) {
-                setTimeout(() => historyMap.invalidateSize(), 200);
-                return;
-            }
-            historyMap = L.map('history-map').setView([11.5564, 104.9282], 17);
+            if (historyMap) return;
+            const defaultCenter = [11.5564, 104.9282]; // Phnom Penh
+            historyMap = L.map('history-map', { zoomControl: true }).setView(defaultCenter, 13);
+
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 maxZoom: 19,
                 attribution: '&copy; OpenStreetMap'
             }).addTo(historyMap);
+
             mapLayerGroup = L.layerGroup().addTo(historyMap);
 
-            // Record user map interactions; auto-centering resumes 5s after interaction stops
-            const markMapInteraction = () => {
+            const markInteraction = () => {
                 lastMapInteractionAt = Date.now();
             };
-            historyMap.on('dragstart zoomstart movestart click', markMapInteraction);
+            historyMap.on('dragstart', markInteraction);
+            historyMap.on('zoomstart', markInteraction);
+            historyMap.on('click', markInteraction);
         }
 
         function updateLiveAgentMarker(lat, lng) {
             if (!historyMap) return;
+            const icon = L.divIcon({
+                className: '',
+                html: `<div class="live-agent-dot"></div>`,
+                iconSize: [18, 18],
+                iconAnchor: [9, 9]
+            });
+
             if (!liveAgentMarker) {
-                const icon = L.divIcon({ className: 'live-agent-dot', iconSize: [18, 18] });
-                liveAgentMarker = L.marker([lat, lng], { icon }).addTo(historyMap).bindPopup("<b>Your Live Location</b>");
+                liveAgentMarker = L.marker([lat, lng], { icon: icon, zIndexOffset: 1000 }).addTo(historyMap);
+                liveAgentMarker.bindPopup(`<b>You (${currentAgent?.fullName || 'Agent'})</b><br>Live GPS Position`);
             } else {
                 liveAgentMarker.setLatLng([lat, lng]);
             }
+
             if (!hasInitialMapZoom) {
-                historyMap.setView([lat, lng], 17);
                 hasInitialMapZoom = true;
+                historyMap.setView([lat, lng], 17);
             }
         }
 
-        function centerMapOnAgent(notify = false) {
-            lastMapInteractionAt = 0;
-            if (latestCoords && historyMap) {
-                historyMap.setView([latestCoords.lat, latestCoords.lng], 17);
-                if (liveAgentMarker) liveAgentMarker.openPopup();
-                if (notify) showToast("Centered on your live GPS location (Zoom 17)", "info");
+        function refreshLiveMapPosition() {
+            if (!historyMap || !latestCoords) return;
+            updateLiveAgentMarker(latestCoords.lat, latestCoords.lng);
+
+            // Re-center to current location at zoom 17 if agent has not interacted with map for 5s
+            if (Date.now() - lastMapInteractionAt >= 5000) {
+                historyMap.setView([latestCoords.lat, latestCoords.lng], 17, { animate: true });
+            }
+        }
+
+        function centerMapOnAgent(manualClick = false) {
+            if (manualClick) lastMapInteractionAt = 0;
+            if (!historyMap) return;
+            if (latestCoords) {
+                historyMap.setView([latestCoords.lat, latestCoords.lng], 17, { animate: true });
+                if (manualClick) showToast("Centered on your live GPS location", "info");
             } else {
-                fetchSingleLocation(notify);
+                fetchSingleLocation(true).then((coords) => {
+                    if (coords && historyMap) {
+                        historyMap.setView([coords.lat, coords.lng], 17, { animate: true });
+                    }
+                });
             }
         }
 
-        function filterMapByDay(dayLabel) {
-            activeDayFilter = dayLabel;
+        function getRelativeDayInfo(isoTimestamp) {
+            const date = new Date(isoTimestamp);
+            if (isNaN(date.getTime())) return { bucket: "Last month", label: "Older", color: "#64748b" };
+
+            const now = new Date();
+            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            const diffDays = Math.floor((startOfToday - startOfDate) / (1000 * 60 * 60 * 24));
+
+            if (diffDays <= 0) return { bucket: "Today", label: "Today", color: "#10b981" };
+            if (diffDays === 1) return { bucket: "Yesterday", label: "Yesterday", color: "#3b82f6" };
+            if (diffDays === 2) return { bucket: "2 days ago", label: "2 days ago", color: "#8b5cf6" };
+            if (diffDays <= 6) {
+                const palette = ["#f59e0b", "#ec4899", "#14b8a6", "#f97316"];
+                return { bucket: "Last week", label: `${diffDays} days ago`, color: palette[(diffDays - 3) % palette.length] };
+            }
+            if (diffDays <= 21) {
+                const weekPalette = ["#6366f1", "#0ea5e9", "#84cc16"];
+                const weekIdx = Math.floor((diffDays - 7) / 7);
+                return { bucket: "Last week", label: "Last week", color: weekPalette[weekIdx % weekPalette.length] };
+            }
+            return { bucket: "Last month", label: "Last month", color: "#64748b" };
+        }
+
+        function filterMapByDay(bucket) {
+            activeDayFilter = bucket;
             document.querySelectorAll('.day-filter-btn').forEach(btn => {
-                const isSelected = (dayLabel === 'ALL' && btn.textContent.trim() === 'All Days') || btn.textContent.trim() === dayLabel;
+                const isSelected = btn.getAttribute('onclick')?.includes(`'${bucket}'`);
                 btn.className = isSelected
                     ? "day-filter-btn active px-2.5 py-1 rounded-full font-semibold bg-[#1D9BF0] text-white whitespace-nowrap"
                     : "day-filter-btn px-2.5 py-1 rounded-full font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 whitespace-nowrap";
@@ -1172,26 +1151,19 @@
             renderRouteAndPropertiesOnMap();
         }
 
-        async function loadAgentHistory(notifyUser = false) {
-            if (!currentAgent) return;
-            const cacheKey = `goocambodia_history_${currentAgent.agentId}`;
+        async function loadAgentHistory(manualSync = false) {
+            if (!currentAgent || !isValidGasUrl(GAS_WEB_APP_URL)) return;
 
-            // Render cached history immediately
+            const cacheKey = `goocambodia_history_${currentAgent.agentId}`;
             try {
-                const saved = localStorage.getItem(cacheKey);
-                if (saved) {
-                    const parsed = JSON.parse(saved);
-                    cachedTracks = parsed.tracks || [];
-                    cachedProperties = parsed.properties || [];
+                const cachedRaw = localStorage.getItem(cacheKey);
+                if (cachedRaw) {
+                    const parsedCache = JSON.parse(cachedRaw);
+                    cachedTracks = parsedCache.tracks || [];
+                    cachedProperties = parsedCache.properties || [];
                     renderRouteAndPropertiesOnMap();
-                    renderCapturedHistoryList();
                 }
             } catch (e) {}
-
-            if (!isValidGasUrl(GAS_WEB_APP_URL)) {
-                document.getElementById('route-legend').innerHTML = `<span class="text-rose-500">Web App URL not set. Tap ⚙️ to configure.</span>`;
-                return;
-            }
 
             const icon = document.getElementById('refresh-map-icon');
             if (icon) icon.classList.add('fa-spin');
@@ -1201,162 +1173,170 @@
 
             try {
                 const res = await fetch(GAS_WEB_APP_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    method: "POST",
                     signal: controller.signal,
                     body: JSON.stringify({
-                        action: 'getHistory',
+                        action: "getHistory",
                         agentId: currentAgent.agentId
                     })
                 });
+                clearTimeout(timeoutId);
                 const data = await res.json();
-                if (data.status === 'success') {
+
+                if (data.status === "success") {
                     cachedTracks = data.tracks || [];
                     cachedProperties = data.properties || [];
-                    localStorage.setItem(cacheKey, JSON.stringify({ tracks: cachedTracks, properties: cachedProperties }));
+                    localStorage.setItem(cacheKey, JSON.stringify({
+                        tracks: cachedTracks,
+                        properties: cachedProperties
+                    }));
                     renderRouteAndPropertiesOnMap();
-                    renderCapturedHistoryList();
-                    if (notifyUser) showToast(`Synced ${cachedTracks.length} GPS points & ${cachedProperties.length} properties`, "success");
-                } else if (notifyUser) {
-                    showToast(data.message || "Sync failed", "error");
+                    if (manualSync) {
+                        showToast(`Synced ${cachedTracks.length} route points & ${cachedProperties.length} properties`, "success");
+                    }
                 }
             } catch (err) {
-                if (notifyUser) showToast("Map sync timed out. Check connection.", "error");
-            } finally {
                 clearTimeout(timeoutId);
+                if (manualSync) {
+                    showToast("Sync timed out or offline — showing cached route.", "info");
+                }
+            } finally {
                 if (icon) icon.classList.remove('fa-spin');
             }
+        }
+
+        function extractDriveThumbnailUrl(driveUrl) {
+            if (!driveUrl) return "";
+            const match = String(driveUrl).match(/\/d\/([a-zA-Z0-9_-]+)/) || String(driveUrl).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            if (match && match[1]) {
+                return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w400`;
+            }
+            return "";
         }
 
         function renderRouteAndPropertiesOnMap() {
             if (!historyMap || !mapLayerGroup) return;
             mapLayerGroup.clearLayers();
 
+            const legendItems = new Map();
             const groupedTracks = {};
-            const dayLabelsPresent = new Set();
 
             cachedTracks.forEach(pt => {
-                const dayLabel = getRelativeDayLabel(pt.timestamp);
-                dayLabelsPresent.add(dayLabel);
-                if (activeDayFilter !== 'ALL' && dayLabel !== activeDayFilter) return;
-                if (!groupedTracks[dayLabel]) groupedTracks[dayLabel] = [];
-                groupedTracks[dayLabel].push([pt.lat, pt.lng]);
+                const info = getRelativeDayInfo(pt.timestamp);
+                if (activeDayFilter !== "ALL" && info.bucket !== activeDayFilter) return;
+                const dayKey = new Date(pt.timestamp).toDateString();
+                if (!groupedTracks[dayKey]) {
+                    groupedTracks[dayKey] = { info: info, coords: [] };
+                }
+                groupedTracks[dayKey].coords.push([pt.lat, pt.lng]);
+                legendItems.set(info.label, info.color);
             });
 
-            Object.keys(groupedTracks).forEach(dayLabel => {
-                const coords = groupedTracks[dayLabel];
-                if (coords.length > 1) {
-                    L.polyline(coords, {
-                        color: getDayColor(dayLabel),
+            Object.values(groupedTracks).forEach(group => {
+                if (group.coords.length > 1) {
+                    L.polyline(group.coords, {
+                        color: group.info.color,
                         weight: 4,
                         opacity: 0.85
-                    }).addTo(mapLayerGroup).bindPopup(`<b>Route:</b> ${dayLabel} (${coords.length} points)`);
+                    }).addTo(mapLayerGroup);
+                } else if (group.coords.length === 1) {
+                    L.circleMarker(group.coords[0], {
+                        radius: 5,
+                        color: group.info.color,
+                        fillColor: group.info.color,
+                        fillOpacity: 0.9
+                    }).addTo(mapLayerGroup);
                 }
             });
 
-            let propPins = 0;
+            // Plot Property Pins with custom "🏠 PROP-XXXX" pill labels & embedded Drive photo popups
+            let visiblePropsCount = 0;
             cachedProperties.forEach(prop => {
-                const dayLabel = getRelativeDayLabel(prop.timestamp);
-                dayLabelsPresent.add(dayLabel);
-                if (activeDayFilter !== 'ALL' && dayLabel !== activeDayFilter) return;
+                const info = getRelativeDayInfo(prop.timestamp);
+                if (activeDayFilter !== "ALL" && info.bucket !== activeDayFilter) return;
 
-                const match = String(prop.location || "").match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
-                if (match) {
-                    const lat = parseFloat(match[1]);
-                    const lng = parseFloat(match[2]);
-                    propPins++;
+                const coordMatch = String(prop.location || "").match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+                if (!coordMatch) return;
 
-                    // Extract Google Drive file ID so we can render an inline thumbnail preview inside the popup
-                    let photoHtml = "";
-                    if (prop.photoUrl && prop.photoUrl.startsWith("http")) {
-                        const driveIdMatch = prop.photoUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || prop.photoUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-                        const thumbUrl = driveIdMatch
-                            ? `https://drive.google.com/thumbnail?id=${driveIdMatch[1]}&sz=w400`
-                            : prop.photoUrl;
+                const lat = parseFloat(coordMatch[1]);
+                const lng = parseFloat(coordMatch[2]);
+                if (isNaN(lat) || isNaN(lng)) return;
 
-                        photoHtml = `
-                            <div style="margin-top:8px;">
-                                <a href="${prop.photoUrl}" target="_blank" style="display:block;">
-                                    <img src="${thumbUrl}" alt="${prop.propertyCode}" 
-                                         onerror="this.style.display='none'"
-                                         style="width:100%;max-height:140px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:4px;">
-                                </a>
-                                <a href="${prop.photoUrl}" target="_blank" style="color:#1D9BF0;font-weight:700;font-size:11px;text-decoration:none;">
-                                    <i class="fa-solid fa-up-right-from-square"></i> Open Full Photo in Drive
-                                </a>
-                            </div>`;
-                    }
+                visiblePropsCount++;
+                legendItems.set(info.label, info.color);
 
-                    // Custom PROP-XXXX label badge on the map
-                    const propBadgeIcon = L.divIcon({
-                        className: 'custom-prop-pin',
-                        html: `<div style="background:#0f172a;color:#ffffff;border:2px solid #1D9BF0;border-radius:9999px;padding:2px 8px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);display:inline-flex;align-items:center;gap:3px;transform:translate(-35%,-50%);">
-                                <span>🏠</span><span>${prop.propertyCode}</span>
-                               </div>`,
-                        iconSize: [0, 0],
-                        iconAnchor: [0, 0]
-                    });
+                const code = prop.propertyCode || "PROP";
+                const pillIcon = L.divIcon({
+                    className: 'prop-pill-marker',
+                    html: `<div style="background:${info.color};color:#fff;padding:3px 8px;border-radius:9999px;font-size:11px;font-weight:700;white-space:nowrap;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);display:inline-flex;align-items:center;gap:4px;">🏠 ${code}</div>`,
+                    iconSize: [96, 26],
+                    iconAnchor: [48, 13]
+                });
 
-                    L.marker([lat, lng], { icon: propBadgeIcon }).addTo(mapLayerGroup).bindPopup(
-                        `<div style="min-width:190px;max-width:230px;font-family:Inter,sans-serif;font-size:12px;line-height:1.45;">
-                            <div style="font-weight:800;color:#0f172a;font-size:13px;border-bottom:1px solid #e2e8f0;padding-bottom:4px;margin-bottom:5px;">
-                                🏠 ${prop.propertyCode} <span style="font-weight:500;color:#64748b;font-size:11px;">(${dayLabel})</span>
-                            </div>
-                            <div><b>Type:</b> ${prop.propertyType || "N/A"}</div>
-                            <div><b>Phone:</b> <a href="tel:${String(prop.ownerPhone || "").split('/')[0].trim()}" style="color:#1D9BF0;font-weight:600;">${prop.ownerPhone || "N/A"}</a></div>
-                            <div><b>Note:</b> ${prop.remark || "-"}</div>
-                            ${photoHtml}
-                        </div>`
-                    );
-                }
+                const thumbUrl = extractDriveThumbnailUrl(prop.photoUrl);
+                const photoHtml = thumbUrl
+                    ? `<div style="margin-top:8px;">
+                         <img src="${thumbUrl}" alt="${code}" onerror="this.style.display='none'" style="width:100%;max-height:130px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;" />
+                         <a href="${prop.photoUrl}" target="_blank" rel="noopener" style="display:inline-block;margin-top:4px;font-size:11px;color:#1D9BF0;font-weight:600;text-decoration:none;">Open Full Drive Photo ↗</a>
+                       </div>`
+                    : (prop.photoUrl && prop.photoUrl.startsWith("http")
+                        ? `<div style="margin-top:6px;"><a href="${prop.photoUrl}" target="_blank" rel="noopener" style="font-size:11px;color:#1D9BF0;font-weight:600;">View Drive Photo ↗</a></div>`
+                        : "");
+
+                const cleanPhone = String(prop.ownerPhone || "N/A").split("/")[0].trim();
+                const popupHtml = `
+                    <div style="min-width:190px;max-width:230px;font-family:Inter,sans-serif;font-size:12px;line-height:1.4;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                            <strong style="color:#0f172a;font-size:13px;">🏠 ${code}</strong>
+                            <span style="background:${info.color}20;color:${info.color};padding:1px 6px;border-radius:6px;font-size:10px;font-weight:700;">${info.label}</span>
+                        </div>
+                        <div style="color:#334155;font-weight:600;">${prop.propertyType || "Property"}</div>
+                        <div style="margin-top:3px;">📞 <a href="tel:${cleanPhone}" style="color:#1D9BF0;font-weight:700;text-decoration:none;">${prop.ownerPhone || "N/A"}</a></div>
+                        ${prop.remark ? `<div style="color:#475569;margin-top:3px;">📝 ${prop.remark}</div>` : ""}
+                        ${photoHtml}
+                    </div>
+                `;
+
+                L.marker([lat, lng], { icon: pillIcon })
+                    .bindPopup(popupHtml)
+                    .addTo(mapLayerGroup);
             });
 
             const legendEl = document.getElementById('route-legend');
-            if (dayLabelsPresent.size === 0) {
-                legendEl.innerHTML = `<span class="text-slate-400">No route logs or properties recorded yet.</span>`;
-            } else {
-                legendEl.innerHTML = Array.from(dayLabelsPresent).map(lbl => `
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                        <span class="w-2 h-2 rounded-full" style="background:${getDayColor(lbl)}"></span>${lbl}
-                    </span>
-                `).join("") + `<span class="ml-auto text-slate-500 font-semibold">${propPins} pins</span>`;
+            if (legendEl) {
+                if (legendItems.size === 0 && visiblePropsCount === 0) {
+                    legendEl.innerHTML = `<span class="text-slate-400">No recorded route points for selected filter.</span>`;
+                } else {
+                    const badges = Array.from(legendItems.entries()).map(([label, color]) =>
+                        `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                            <span class="w-2 h-2 rounded-full" style="background:${color}"></span>${label}
+                        </span>`
+                    );
+                    badges.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-[#1D9BF0] font-semibold">🏠 ${visiblePropsCount} Properties</span>`);
+                    legendEl.innerHTML = badges.join("");
+                }
             }
         }
 
-        function renderCapturedHistoryList() {
-            const logEl = document.getElementById('activity-log');
-            if (!logEl) return;
-            if (!cachedProperties || cachedProperties.length === 0) {
-                logEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-slate-100">No property signs submitted yet.</div>`;
-                return;
-            }
-            const recent = [...cachedProperties].reverse().slice(0, 10);
-            logEl.innerHTML = recent.map(p => `
-                <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 flex items-center justify-between gap-2 text-xs">
-                    <div class="min-w-0">
-                        <div class="font-bold text-slate-800 truncate">${p.propertyCode} • ${p.propertyType || "Property"}</div>
-                        <div class="text-slate-600 font-mono truncate">📞 ${p.ownerPhone || "N/A"}</div>
-                        <div class="text-[11px] text-slate-400 truncate">${getRelativeDayLabel(p.timestamp)} ${p.remark ? "• " + p.remark : ""}</div>
-                    </div>
-                    ${p.photoUrl && p.photoUrl.startsWith("http") ? `<a href="${p.photoUrl}" target="_blank" class="shrink-0 px-2.5 py-1.5 bg-sky-100 text-[#1D9BF0] rounded-lg font-semibold hover:bg-sky-200">Photo</a>` : ""}
-                </div>
-            `).join("");
-        }
-
         // ==========================================
-        // 4. PHOTO CAPTURE, DUAL-AI + ON-DEVICE OCR & SUBMIT
+        // HYBRID AI + OFFLINE SIGN & BUILDING SCANNER
         // ==========================================
-        function compressImage(file, maxDim, quality) {
+        function compressImageToBase64(file, maxDim = 1024, quality = 0.85) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
-                reader.onload = (ev) => {
+                reader.onload = (e) => {
                     const img = new Image();
                     img.onload = () => {
                         let w = img.width;
                         let h = img.height;
                         if (w > maxDim || h > maxDim) {
-                            if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
-                            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+                            if (w > h) {
+                                h = Math.round((h * maxDim) / w);
+                                w = maxDim;
+                            } else {
+                                w = Math.round((w * maxDim) / h);
+                                h = maxDim;
+                            }
                         }
                         const canvas = document.createElement('canvas');
                         canvas.width = w;
@@ -1364,10 +1344,13 @@
                         const ctx = canvas.getContext('2d');
                         ctx.drawImage(img, 0, 0, w, h);
                         const dataUrl = canvas.toDataURL('image/jpeg', quality);
-                        resolve(dataUrl.split(',')[1]);
+                        resolve({
+                            dataUrl: dataUrl,
+                            base64: dataUrl.split(',')[1]
+                        });
                     };
                     img.onerror = reject;
-                    img.src = ev.target.result;
+                    img.src = e.target.result;
                 };
                 reader.onerror = reject;
                 reader.readAsDataURL(file);
@@ -1379,25 +1362,18 @@
             if (!file) return;
 
             try {
-                const hdBase64 = await compressImage(file, 1024, 0.85);
-                currentPhotoBase64 = hdBase64;
-                currentFastOcrBase64 = hdBase64;
+                const compressed = await compressImageToBase64(file, 1024, 0.85);
+                currentPhotoBase64 = compressed.base64;
+                currentFastOcrBase64 = compressed.base64;
 
-                document.getElementById('photo-preview').src = "data:image/jpeg;base64," + hdBase64;
+                document.getElementById('photo-preview').src = compressed.dataUrl;
                 document.getElementById('camera-placeholder').classList.add('hidden');
                 document.getElementById('photo-preview-container').classList.remove('hidden');
-                document.getElementById('ai-error-box').classList.add('hidden');
 
                 fetchSingleLocation(false);
-                await analyzeSignWithAI(currentFastOcrBase64);
+                await analyzeSignWithAI();
             } catch (err) {
-                showToast("Could not process photo.", "error");
-            }
-        }
-
-        function retryAiScan() {
-            if (currentFastOcrBase64) {
-                analyzeSignWithAI(currentFastOcrBase64);
+                showToast("Failed to process image: " + err.message, "error");
             }
         }
 
@@ -1408,279 +1384,279 @@
             document.getElementById('photo-preview').src = "";
             document.getElementById('photo-preview-container').classList.add('hidden');
             document.getElementById('camera-placeholder').classList.remove('hidden');
+            document.getElementById('ai-error-box').classList.add('hidden');
             document.getElementById('ai-badge').classList.add('hidden');
             document.getElementById('ai-listing-badge').classList.add('hidden');
             document.getElementById('ai-type-badge').classList.add('hidden');
-            document.getElementById('ai-error-box').classList.add('hidden');
         }
 
-        function applyListingTypesFromAI(listingText) {
-            const saleCb = document.getElementById('listing-sale');
-            const rentCb = document.getElementById('listing-rent');
-            const badge = document.getElementById('ai-listing-badge');
-            if (!listingText) return;
-
-            const hasSale = /លក់|sale|sell/i.test(listingText);
-            const hasRent = /ជួល|rent|lease/i.test(listingText);
-
-            if (hasSale || hasRent) {
-                saleCb.checked = hasSale;
-                rentCb.checked = hasRent;
-                badge.classList.remove('hidden');
+        async function retryAiScan() {
+            if (!currentPhotoBase64) {
+                showToast("Please capture or upload a photo first.", "info");
+                return;
             }
+            await analyzeSignWithAI();
         }
 
-        function matchPropertyTypeFromAI(aiTypeText) {
-            if (!aiTypeText) return;
-            const selectEl = document.getElementById('property-type');
-            const badge = document.getElementById('ai-type-badge');
-            if (!selectEl || selectEl.options.length === 0) return;
+        function matchPropertyTypeFromAI(aiTypeString) {
+            if (!aiTypeString) return false;
+            const select = document.getElementById('property-type');
+            if (!select || select.options.length === 0) return false;
 
-            const target = String(aiTypeText).trim().toLowerCase();
-            const options = Array.from(selectEl.options);
+            const needle = String(aiTypeString).trim().toLowerCase();
+            let matchedOption = null;
 
-            // 1. Exact or substring match against dropdown options from param!A2:A20
-            let matchedOption = options.find(opt => opt.value.trim().toLowerCase() === target) ||
-                                options.find(opt => opt.value.toLowerCase().includes(target) || target.includes(opt.value.toLowerCase()));
+            // 1. Direct or partial text match against loaded options
+            for (const opt of select.options) {
+                const optText = opt.text.toLowerCase();
+                const optVal = opt.value.toLowerCase();
+                if (optVal === needle || optText === needle || optText.includes(needle) || needle.includes(optText)) {
+                    matchedOption = opt;
+                    break;
+                }
+            }
 
-            // 2. Bilingual Khmer/English keyword fallback
+            // 2. Bilingual Khmer/English keyword fallback (including តូប = Stall / Shop)
             if (!matchedOption) {
                 const keywordGroups = [
                     /ផ្ទះល្វែង|ផ្ទះអាជីវកម្ម|shophouse|flat|townhouse|house/,
                     /វីឡា|villa/,
-                    /ខុនដូ|អាផាតមិន|condo|apartment/,
-                    /ការិយាល័យ|ហាង|office|commercial|shop/,
+                    /ខុនដូ|អាផាតមិន|បន្ទប់|condo|apartment|room/,
+                    /តូប|ការិយាល័យ|ហាង|អគារ|office|commercial|shop|stall|booth/,
                     /ឃ្លាំង|រោងចក្រ|warehouse|factory/,
                     /ដី|land|lot/
                 ];
                 for (const rx of keywordGroups) {
-                    if (rx.test(target)) {
-                        matchedOption = options.find(opt => rx.test(opt.value.toLowerCase()));
-                        if (matchedOption) break;
+                    if (rx.test(needle)) {
+                        for (const opt of select.options) {
+                            if (rx.test(opt.text.toLowerCase())) {
+                                matchedOption = opt;
+                                break;
+                            }
+                        }
                     }
+                    if (matchedOption) break;
                 }
             }
 
-            if (matchedOption && matchedOption.value) {
-                selectEl.value = matchedOption.value;
-                if (badge) badge.classList.remove('hidden');
+            if (matchedOption) {
+                select.value = matchedOption.value;
+                return true;
             }
+            return false;
         }
 
-        function hasRecognizedScanData(data) {
-            if (!data) return false;
-            return Boolean(
-                (data.phones && String(data.phones).trim()) ||
-                (data.listingTypes && String(data.listingTypes).trim()) ||
-                (data.propertyType && String(data.propertyType).trim())
-            );
-        }
+        function applyScanResults(data, tierLabel) {
+            let recognizedAnything = false;
 
-        function setPipelineNotice(tierLabel, detailText, variant = "info") {
-            const errorBox = document.getElementById('ai-error-box');
-            const noticeIcon = document.getElementById('ai-notice-icon');
+            if (data.phones && String(data.phones).trim()) {
+                document.getElementById('owner-phone').value = String(data.phones).trim();
+                document.getElementById('ai-badge').classList.remove('hidden');
+                recognizedAnything = true;
+            }
+
+            if (data.listingTypes) {
+                const lt = String(data.listingTypes);
+                const hasSale = /លក់|sale|sell/i.test(lt);
+                const hasRent = /ជួល|rent|lease/i.test(lt);
+                if (hasSale || hasRent) {
+                    document.getElementById('listing-sale').checked = hasSale;
+                    document.getElementById('listing-rent').checked = hasRent;
+                    document.getElementById('ai-listing-badge').classList.remove('hidden');
+                    recognizedAnything = true;
+                }
+            }
+
+            if (data.propertyType) {
+                const matched = matchPropertyTypeFromAI(data.propertyType);
+                if (matched) {
+                    document.getElementById('ai-type-badge').classList.remove('hidden');
+                    recognizedAnything = true;
+                }
+            }
+
+            if (data.summary && !document.getElementById('agent-remark').value.trim()) {
+                document.getElementById('agent-remark').value = data.summary;
+            }
+
+            const noticeBox = document.getElementById('ai-error-box');
             const noticeTitle = document.getElementById('ai-notice-title');
-            const errorText = document.getElementById('ai-error-text');
-            if (!errorBox) return;
-
-            errorBox.classList.remove('hidden', 'bg-amber-50', 'border-amber-200', 'text-amber-900', 'bg-sky-50', 'border-sky-200', 'text-sky-900', 'bg-emerald-50', 'border-emerald-200', 'text-emerald-900');
-            if (variant === "success") {
-                errorBox.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-900');
-                noticeIcon.className = "fa-solid fa-microchip text-emerald-600 mt-0.5";
-            } else if (variant === "warning") {
-                errorBox.classList.add('bg-amber-50', 'border-amber-200', 'text-amber-900');
-                noticeIcon.className = "fa-solid fa-circle-info text-amber-600 mt-0.5";
-            } else {
-                errorBox.classList.add('bg-sky-50', 'border-sky-200', 'text-sky-900');
-                noticeIcon.className = "fa-solid fa-microchip text-[#1D9BF0] mt-0.5";
-            }
+            const noticeText = document.getElementById('ai-error-text');
+            noticeBox.classList.remove('hidden');
             noticeTitle.textContent = `Pipeline Active • ${tierLabel}`;
-            errorText.textContent = detailText;
+            noticeText.textContent = data.rawKhmerText
+                ? `Detected: "${data.rawKhmerText}"`
+                : (data.summary || "Scan completed.");
+
+            return recognizedAnything;
         }
 
-        async function analyzeSignWithAI(base64Image) {
+        async function analyzeSignWithAI() {
+            if (!currentPhotoBase64) return;
+
             const overlay = document.getElementById('ai-scanning-overlay');
-            const timerText = document.getElementById('scan-timer-text');
-            const statusTitle = document.getElementById('scan-status-title');
             const tierPill = document.getElementById('scan-tier-pill');
+            const statusTitle = document.getElementById('scan-status-title');
+            const timerText = document.getElementById('scan-timer-text');
 
             overlay.classList.remove('hidden');
-            if (tierPill) tierPill.textContent = "Tier 1 • Google Gemini Vision";
+            tierPill.textContent = "Tier 1 • Google Gemini Vision";
             statusTitle.textContent = "Scanning Sign & Building...";
-            setPipelineNotice("Tier 1: Google Gemini Vision", "Analyzing Khmer/English signboard & property structure...", "info");
 
             const startTime = Date.now();
-            let tier2Timer = null;
             const timerInterval = setInterval(() => {
                 const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
                 timerText.textContent = `${elapsed}s / 20.0s`;
             }, 100);
 
-            // If Tier 1 takes longer than 4.5s (e.g., 429 retry / failover to Groq), indicate Tier 2 failover
-            tier2Timer = setTimeout(() => {
-                if (tierPill) tierPill.textContent = "Tier 2 • Groq Vision AI (Failover)";
-                statusTitle.textContent = "Failing Over to Groq Vision AI...";
-                setPipelineNotice("Tier 2: Groq Vision AI", "Gemini busy — running high-speed Llama 4 Vision backup...", "info");
-            }, 4500);
-
             const selectEl = document.getElementById('property-type');
-            const availablePropertyTypes = Array.from(selectEl.options)
-                .map(o => o.value)
+            const availableTypes = Array.from(selectEl.options)
+                .map(o => o.text)
                 .filter(Boolean)
                 .join(" | ");
 
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 20000);
-
             try {
-                let aiResult = null;
-                let executedTier = "Tier 1: Google Gemini Vision";
-                let modelUsed = "";
-
+                // TIER 1 & TIER 2: Cloud Vision AI (Gemini Primary -> Groq Failover via Code.gs)
                 if (isValidGasUrl(GAS_WEB_APP_URL)) {
-                    const res = await fetch(GAS_WEB_APP_URL, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                        signal: controller.signal,
-                        body: JSON.stringify({
-                            action: 'analyzeSign',
-                            photoBase64: base64Image,
-                            availablePropertyTypes: availablePropertyTypes
-                        })
-                    });
-                    const json = await res.json();
-                    if (json.status === 'success' && json.data && hasRecognizedScanData(json.data)) {
-                        aiResult = json.data;
-                        modelUsed = json.modelUsed || "";
-                        executedTier = json.tier || (modelUsed.toLowerCase().includes("llama")
-                            ? `Tier 2: Groq Vision AI (${modelUsed})`
-                            : `Tier 1: Google Gemini Vision (${modelUsed || "gemini"})`);
-                    } else {
-                        throw new Error(json.message || "Tier 1 & Tier 2 could not extract sign data");
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 16000);
+
+                    try {
+                        const res = await fetch(GAS_WEB_APP_URL, {
+                            method: "POST",
+                            signal: controller.signal,
+                            body: JSON.stringify({
+                                action: "analyzeSign",
+                                photoBase64: currentPhotoBase64,
+                                availablePropertyTypes: availableTypes
+                            })
+                        });
+                        clearTimeout(timeoutId);
+                        const json = await res.json();
+
+                        if (json.status === "success" && json.data) {
+                            const usedTier = json.tier || "Tier 1: Google Gemini Vision";
+                            tierPill.textContent = usedTier;
+                            const ok = applyScanResults(json.data, usedTier);
+                            if (ok) {
+                                showToast(`Recognized via ${usedTier}`, "success");
+                                return; // Strict early exit: never run Tier 3 if Tier 1 or Tier 2 succeeded
+                            }
+                        }
+                    } catch (cloudErr) {
+                        clearTimeout(timeoutId);
                     }
-                } else {
-                    throw new Error("Server URL missing");
                 }
 
-                // Stop immediately once Tier 1 or Tier 2 recognizes the photo — do NOT continue to Tier 3
-                clearTimeout(tier2Timer);
-                applyScanResults(aiResult);
-                setPipelineNotice(executedTier, "Recognized — stopped pipeline (Tier 3 skipped).", "success");
-            } catch (cloudErr) {
-                clearTimeout(tier2Timer);
-                setPipelineNotice("Tier 3: Offline Khmer + English OCR", "Tier 1 & Tier 2 did not recognize — running on-device Tesseract OCR...", "warning");
-                try {
-                    const fallbackResult = await runOnDeviceOcrFallback(base64Image);
-                    applyScanResults(fallbackResult);
-                    setPipelineNotice("Tier 3: Offline Khmer + English OCR", "Completed via on-device Tesseract ('eng+khm'). Please verify fields below.", "warning");
-                } catch (ocrErr) {
-                    setPipelineNotice("Pipeline Stopped (Manual Entry)", "Could not auto-read sign. Please type phone number manually.", "warning");
-                    document.getElementById('owner-phone').focus();
+                // TIER 3: Offline Khmer + English OCR Fallback (Tesseract.js)
+                const ocrData = await runOnDeviceOcrFallback(currentFastOcrBase64 || currentPhotoBase64);
+                const ocrOk = applyScanResults(ocrData, "Tier 3: Offline Khmer + English OCR");
+                if (ocrOk) {
+                    showToast("Recognized via Tier 3 Offline OCR", "success");
+                } else {
+                    showToast("No clear phone number detected — please enter manually.", "info");
                 }
             } finally {
                 clearInterval(timerInterval);
-                clearTimeout(tier2Timer);
-                clearTimeout(timeoutId);
                 overlay.classList.add('hidden');
             }
         }
 
-        function applyScanResults(data) {
-            if (!data) return;
-            try {
-                if (data.phones) {
-                    document.getElementById('owner-phone').value = data.phones;
-                    document.getElementById('ai-badge').classList.remove('hidden');
-                    showToast("Phone number detected!", "success");
-                }
-                if (data.listingTypes) {
-                    applyListingTypesFromAI(data.listingTypes);
-                }
-                if (data.propertyType) {
-                    matchPropertyTypeFromAI(data.propertyType);
-                }
-                if (data.summary && !document.getElementById('agent-remark').value.trim()) {
-                    document.getElementById('agent-remark').value = data.summary;
-                }
-            } catch (uiErr) {
-                console.warn("UI apply warning:", uiErr);
-            }
-        }
-
-        function applyScanResults(data) {
-            if (!data) return;
-            if (data.phones) {
-                document.getElementById('owner-phone').value = data.phones;
-                document.getElementById('ai-badge').classList.remove('hidden');
-                showToast("Phone number detected!", "success");
-            }
-            if (data.listingTypes) {
-                applyListingTypesFromAI(data.listingTypes);
-            }
-            if (data.propertyType) {
-                matchPropertyTypeFromAI(data.propertyType);
-            }
-            if (data.summary && !document.getElementById('agent-remark').value.trim()) {
-                document.getElementById('agent-remark').value = data.summary;
-            }
-        }
-
+        // ==========================================
+        // SUBMIT PROPERTY TO SHEET, DRIVE & TELEGRAM
+        // ==========================================
         async function submitPropertyData(e) {
             e.preventDefault();
-            if (!currentAgent) return;
-
+            if (!currentAgent) {
+                showToast("Please log in first.", "error");
+                return;
+            }
             if (!isValidGasUrl(GAS_WEB_APP_URL)) {
-                toggleSettings();
-                showToast("Please configure your Web App URL first.", "error");
+                showToast("Server URL is not configured.", "error");
                 return;
             }
 
-            const listingTypes = [];
-            if (document.getElementById('listing-sale').checked) listingTypes.push("លក់");
-            if (document.getElementById('listing-rent').checked) listingTypes.push("ជួល");
-            if (listingTypes.length === 0) {
-                showToast("Please select លក់ (For Sale) or ជួល (For Rent).", "error");
+            const ownerPhone = document.getElementById('owner-phone').value.trim();
+            const location = document.getElementById('property-location').value.trim();
+            const propertyType = document.getElementById('property-type').value;
+            const remark = document.getElementById('agent-remark').value.trim();
+
+            const selectedListings = [];
+            if (document.getElementById('listing-sale').checked) selectedListings.push("លក់");
+            if (document.getElementById('listing-rent').checked) selectedListings.push("ជួល");
+            const listingType = selectedListings.join(" / ");
+
+            if (!listingType) {
+                showToast("Please check at least one listing type (លក់ or ជួល).", "error");
                 return;
             }
 
             const btn = document.getElementById('submit-property-btn');
             btn.disabled = true;
-            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Submitting...`;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Submitting Property...</span>`;
 
             try {
-                const payload = {
-                    action: 'submitProperty',
-                    agentId: currentAgent.agentId,
-                    agentName: currentAgent.fullName || currentAgent.username,
-                    ownerPhone: document.getElementById('owner-phone').value.trim(),
-                    listingType: listingTypes.join(" / "),
-                    propertyType: document.getElementById('property-type').value,
-                    location: document.getElementById('property-location').value.trim(),
-                    remark: document.getElementById('agent-remark').value.trim(),
-                    photoBase64: currentPhotoBase64 || ""
-                };
-
                 const res = await fetch(GAS_WEB_APP_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify(payload)
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "submitProperty",
+                        agentId: currentAgent.agentId,
+                        agentName: currentAgent.fullName || currentAgent.username,
+                        ownerPhone: ownerPhone,
+                        propertyType: propertyType,
+                        listingType: listingType,
+                        location: location,
+                        remark: remark,
+                        photoBase64: currentPhotoBase64 || ""
+                    })
                 });
                 const data = await res.json();
 
-                if (data.status === 'success') {
-                    showToast(`Saved ${data.propertyCode} to Sheet, Drive & Telegram!`, "success");
+                if (data.status === "success") {
+                    const code = data.propertyCode || "PROP-NEW";
+                    showToast(`Saved ${code} to Sheet, Drive & Telegram!`, "success");
+
+                    // Append to recent activity log
+                    const logContainer = document.getElementById('activity-log');
+                    if (logContainer.querySelector('.text-center')) {
+                        logContainer.innerHTML = "";
+                    }
+                    const itemHtml = `
+                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="font-bold text-slate-900">🏠 ${code} • <span class="text-[#1D9BF0]">${listingType}</span></div>
+                                <div class="text-slate-600 truncate">${propertyType} • 📞 ${ownerPhone}</div>
+                            </div>
+                            <span class="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md shrink-0">Saved</span>
+                        </div>
+                    `;
+                    logContainer.insertAdjacentHTML('afterbegin', itemHtml);
+
+                    // Add immediately to map cache & re-render
+                    cachedProperties.unshift({
+                        propertyCode: code,
+                        timestamp: new Date().toISOString(),
+                        ownerPhone: ownerPhone,
+                        listingType: listingType,
+                        propertyType: `${listingType} • ${propertyType}`,
+                        location: location,
+                        remark: remark,
+                        photoUrl: data.photoUrl || ""
+                    });
+                    renderRouteAndPropertiesOnMap();
+
+                    // Reset form fields for next property
                     document.getElementById('owner-phone').value = "";
                     document.getElementById('agent-remark').value = "";
                     resetPhoto();
-                    loadAgentHistory(false);
                 } else {
-                    showToast(data.message || "Submission failed", "error");
+                    showToast(data.message || "Submission failed.", "error");
                 }
             } catch (err) {
-                showToast("Network error while submitting property.", "error");
+                showToast("Network error while submitting: " + err.message, "error");
             } finally {
                 btn.disabled = false;
-                btn.innerHTML = `<i class="fa-solid fa-paper-plane"></i><span>Submit to Sheet, Drive & Telegram</span>`;
+                btn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> <span>Submit to Sheet, Drive & Telegram</span>`;
             }
         }
     </script>
