@@ -29,7 +29,21 @@
             70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
             100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
         }
-        #history-map { height: 260px; width: 100%; z-index: 1; }
+        .live-agent-dot {
+            width: 18px;
+            height: 18px;
+            background: #1D9BF0;
+            border: 3px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 0 0 rgba(29, 155, 240, 0.75);
+            animation: pulse-blue 2s infinite;
+        }
+        @keyframes pulse-blue {
+            0% { box-shadow: 0 0 0 0 rgba(29, 155, 240, 0.75); }
+            70% { box-shadow: 0 0 0 14px rgba(29, 155, 240, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(29, 155, 240, 0); }
+        }
+        #history-map { height: 280px; width: 100%; z-index: 1; }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col overflow-x-hidden">
@@ -86,7 +100,6 @@
                 <div class="w-24 h-24 mx-auto mb-3 rounded-full shadow-lg shadow-sky-500/25 overflow-hidden bg-[#1D9BF0] flex items-center justify-center">
                     <svg viewBox="0 0 200 200" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
                         <circle cx="100" cy="100" r="100" fill="#1D9BF0"/>
-                        <!-- White Pin-G Symbol matching Goo Cambodia Logo -->
                         <path d="M100 28C63.5 28 36 55.2 36 90.5C36 123.4 69.8 153.6 95.8 175.4C98.2 177.4 101.8 177.4 104.2 175.4C130.2 153.6 164 123.4 164 90.5H100V111H140.5C134.8 128.4 117.6 144.6 100 159.4C77.6 140.4 57 116.5 57 90.5C57 66.5 75.8 48.5 100 48.5C116.8 48.5 131.5 57.2 138.4 70.5H160.8C152.6 45.4 128.8 28 100 28Z" fill="#FFFFFF"/>
                         <path d="M100 66C85.6 66 74 77.6 74 92C74 105.2 86.2 117.6 97.6 127.2C99 128.4 101 128.4 102.4 127.2C113.8 117.6 126 105.2 126 92C126 77.6 114.4 66 100 66Z" fill="#FFFFFF"/>
                     </svg>
@@ -198,11 +211,16 @@
             <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="bg-sky-50/80 px-4 py-3 border-b border-sky-100 flex items-center justify-between">
                     <h3 class="font-bold text-sm text-slate-900 flex items-center gap-2">
-                        <i class="fa-solid fa-route text-[#1D9BF0]"></i> My Past Roads & Map History
+                        <i class="fa-solid fa-route text-[#1D9BF0]"></i> Live Location & Route History
                     </h3>
-                    <button type="button" onclick="loadAgentHistory(true)" class="text-xs font-semibold text-[#1D9BF0] hover:text-sky-700 flex items-center gap-1">
-                        <i id="refresh-map-icon" class="fa-solid fa-arrows-rotate"></i> Sync Map
-                    </button>
+                    <div class="flex items-center gap-2.5">
+                        <button type="button" onclick="centerMapOnAgent(true)" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1" title="Zoom to my current location">
+                            <i class="fa-solid fa-location-crosshairs"></i> Me
+                        </button>
+                        <button type="button" onclick="loadAgentHistory(true)" class="text-xs font-semibold text-[#1D9BF0] hover:text-sky-700 flex items-center gap-1">
+                            <i id="refresh-map-icon" class="fa-solid fa-arrows-rotate"></i> Sync
+                        </button>
+                    </div>
                 </div>
 
                 <div class="p-3 space-y-3">
@@ -247,6 +265,15 @@
                 </div>
 
                 <div class="p-4 space-y-4">
+                    <!-- Scan Notice placed ABOVE upload photo -->
+                    <div id="ai-error-box" class="hidden bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs flex items-start gap-2">
+                        <i class="fa-solid fa-circle-info text-amber-600 mt-0.5"></i>
+                        <div class="flex-1">
+                            <span class="font-bold block">Scan Notice:</span>
+                            <span id="ai-error-text" class="break-words"></span>
+                        </div>
+                    </div>
+
                     <div id="camera-dropzone" class="relative border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center hover:border-[#1D9BF0] transition bg-slate-50/50">
                         <input type="file" id="sign-photo-input" accept="image/*" capture="environment" onchange="handlePhotoCapture(event)" 
                             class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
@@ -275,14 +302,6 @@
                                 <p id="scan-status-title" class="text-sm font-bold">Scanning Sign Phone Number...</p>
                                 <p id="scan-timer-text" class="text-xs text-slate-300 mt-1">0.0s / 20.0s</p>
                             </div>
-                        </div>
-                    </div>
-
-                    <div id="ai-error-box" class="hidden bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs flex items-start gap-2">
-                        <i class="fa-solid fa-circle-info text-amber-600 mt-0.5"></i>
-                        <div class="flex-1">
-                            <span class="font-bold block">Scan Notice:</span>
-                            <span id="ai-error-text" class="break-words"></span>
                         </div>
                     </div>
 
@@ -317,11 +336,7 @@
                         <div>
                             <label class="block text-xs font-semibold text-slate-700 mb-1">Property Type <span class="text-rose-500">*</span></label>
                             <select id="property-type" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9BF0] focus:bg-white">
-                                <option value="Shophouse / Flat">Shophouse / Flat (ផ្ទះល្វែង)</option>
-                                <option value="Villa">Villa (វីឡា)</option>
-                                <option value="Condo / Apartment">Condo / Apartment (ខុនដូ)</option>
-                                <option value="Commercial / Office">Commercial / Office (ការិយាល័យ)</option>
-                                <option value="Warehouse / Land">Warehouse / Land (ឃ្លាំង / ដី)</option>
+                                <option value="">Loading property types...</option>
                             </select>
                         </div>
 
@@ -358,7 +373,7 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbzlKL5Ymw-VVdGu8-NHOIcW4PRAA5OSNjyzDnDflHG6sEZ2pCCTYDcCO1-YNePYvgHk/exec",
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbyJl8sYdyrv4kcvi7t4k7V5GaM9C1PLdaCeGQGbkp9R8A3sT7XxCGTFkv0pgS4T7cOw/exec",
             GEMINI_API_KEY: "" // Optional: leave blank to use the key inside Code.gs
         };
 
@@ -370,15 +385,18 @@
         let currentAgent = null;
         let isTracking = false;
         let trackingInterval = null;
+        let mapRefreshInterval = null;
         let geoWatchId = null;
         let pingCount = 0;
-        let currentPhotoBase64 = null;      // Full HD (1024px) for Google Drive upload
-        let currentFastOcrBase64 = null;    // Lightweight (640px) for fast OCR
+        let currentPhotoBase64 = null;      // Full HD (1024px) for Google Drive & crisp AI OCR
+        let currentFastOcrBase64 = null;    // Crisp 1024px image for small sign digits
         let latestCoords = null;
         let approxLocationMode = false;
 
         let historyMap = null;
         let mapLayerGroup = null;
+        let liveAgentMarker = null;
+        let hasInitialMapZoom = false;
         let cachedTracks = [];
         let cachedProperties = [];
         let activeDayFilter = "ALL";
@@ -619,7 +637,9 @@
             document.getElementById('login-screen').classList.add('hidden');
             document.getElementById('dashboard-screen').classList.remove('hidden');
             
+            hasInitialMapZoom = false;
             initHistoryMap();
+            loadPropertyTypeParams();
             loadAgentHistory(false);
             startAutoTracking();
             fetchSingleLocation(false);
@@ -639,6 +659,8 @@
             currentAgent = null;
             cachedTracks = [];
             cachedProperties = [];
+            liveAgentMarker = null;
+            hasInitialMapZoom = false;
             pingCount = 0;
             document.getElementById('gps-ping-count').textContent = "0 pings sent";
             document.getElementById('gps-coords').textContent = "Initializing GPS...";
@@ -651,20 +673,126 @@
         }
 
         // ==========================================
-        // 2. AGENT PAST ROADS & ROUTE HISTORY MAP
+        // LOAD DYNAMIC PROPERTY TYPES FROM "param!A2:A20"
         // ==========================================
+        async function loadPropertyTypeParams() {
+            const select = document.getElementById('property-type');
+            const fallbackTypes = [
+                "Shophouse / Flat",
+                "Villa",
+                "Condo / Apartment",
+                "Commercial / Office",
+                "Warehouse / Land"
+            ];
+
+            if (!GAS_WEB_APP_URL) {
+                populatePropertyTypeSelect(fallbackTypes);
+                return;
+            }
+
+            try {
+                const res = await fetch(GAS_WEB_APP_URL, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify({ action: "getParams" })
+                });
+                const json = await res.json();
+                if (json.status === "success" && Array.isArray(json.propertyTypes) && json.propertyTypes.length > 0) {
+                    populatePropertyTypeSelect(json.propertyTypes);
+                } else {
+                    populatePropertyTypeSelect(fallbackTypes);
+                }
+            } catch (err) {
+                console.warn("Failed to load param!A2:A20, using defaults:", err);
+                populatePropertyTypeSelect(fallbackTypes);
+            }
+        }
+
+        function populatePropertyTypeSelect(typesList) {
+            const select = document.getElementById('property-type');
+            select.innerHTML = typesList
+                .map(item => `<option value="${item.replace(/"/g, '&quot;')}">${item}</option>`)
+                .join("");
+        }
+
+        // ==========================================
+        // 2. AGENT PAST ROADS & LIVE LOCATION MAP (5s REFRESH)
+        // ==========================================
+        function getDriveImageThumbnail(url) {
+            if (!url || !url.includes("http")) return "";
+            const fileIdMatch = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            if (fileIdMatch && fileIdMatch[1]) {
+                return `https://drive.google.com/thumbnail?id=${fileIdMatch[1]}&sz=w400`;
+            }
+            return url;
+        }
+
         function initHistoryMap() {
             if (historyMap) {
                 setTimeout(() => historyMap.invalidateSize(), 200);
                 return;
             }
-            historyMap = L.map('history-map').setView([11.5564, 104.9282], 13);
+            historyMap = L.map('history-map').setView([11.5564, 104.9282], 16);
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 maxZoom: 19,
                 attribution: '&copy; OpenStreetMap'
             }).addTo(historyMap);
             mapLayerGroup = L.layerGroup().addTo(historyMap);
             setTimeout(() => historyMap.invalidateSize(), 300);
+        }
+
+        function refreshLiveAgentPointOnMap(forceZoom = false) {
+            if (!historyMap) return;
+
+            const applyCoordsToMarker = (lat, lng) => {
+                const latNum = Number(lat);
+                const lngNum = Number(lng);
+                if (isNaN(latNum) || isNaN(lngNum)) return;
+
+                if (!liveAgentMarker) {
+                    const liveIcon = L.divIcon({
+                        className: 'live-agent-wrapper',
+                        html: `<div class="live-agent-dot"></div>`,
+                        iconSize: [18, 18],
+                        iconAnchor: [9, 9]
+                    });
+                    liveAgentMarker = L.marker([latNum, lngNum], { icon: liveIcon, zIndexOffset: 1000 })
+                        .bindPopup(`<b>📍 You are here</b><br><span style="font-size:11px;color:#64748b;">Live 5s GPS Tracker</span>`)
+                        .addTo(historyMap);
+                } else {
+                    liveAgentMarker.setLatLng([latNum, lngNum]);
+                }
+
+                if (!hasInitialMapZoom || forceZoom) {
+                    historyMap.setView([latNum, lngNum], 17, { animate: true });
+                    hasInitialMapZoom = true;
+                }
+            };
+
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        approxLocationMode = false;
+                        updateCurrentCoordinates(pos.coords.latitude, pos.coords.longitude, "Live GPS");
+                        applyCoordsToMarker(pos.coords.latitude, pos.coords.longitude);
+                    },
+                    () => {
+                        if (latestCoords) {
+                            applyCoordsToMarker(latestCoords.lat, latestCoords.lng);
+                        }
+                    },
+                    { enableHighAccuracy: false, timeout: 4500, maximumAge: 4000 }
+                );
+            } else if (latestCoords) {
+                applyCoordsToMarker(latestCoords.lat, latestCoords.lng);
+            }
+        }
+
+        function centerMapOnAgent(userClicked = false) {
+            refreshLiveAgentPointOnMap(true);
+            if (userClicked && latestCoords) {
+                showToast("Centered on your current location", "info");
+            }
         }
 
         async function loadAgentHistory(showFeedback = false) {
@@ -768,6 +896,15 @@
                     const lng = parseFloat(match[2]);
                     bounds.push([lat, lng]);
 
+                    const thumbUrl = prop.localPreviewUrl || getDriveImageThumbnail(prop.photoUrl);
+                    const photoHtml = thumbUrl
+                        ? `<div style="margin-top:6px;">
+                             <a href="${prop.photoUrl || thumbUrl}" target="_blank" rel="noopener">
+                               <img src="${thumbUrl}" alt="${prop.propertyCode}" style="width:180px;max-height:120px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" onerror="this.style.display='none'"/>
+                             </a>
+                           </div>`
+                        : "";
+
                     const propIcon = L.divIcon({
                         className: 'custom-prop-pin',
                         html: `<div style="background:#0f172a;color:#fff;padding:2px 6px;border-radius:8px;font-size:10px;font-weight:700;border:2px solid #1D9BF0;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.3);">🏠 ${prop.propertyCode}</div>`,
@@ -777,13 +914,14 @@
 
                     const marker = L.marker([lat, lng], { icon: propIcon });
                     marker.bindPopup(`
-                        <div style="font-family:Inter,sans-serif;font-size:12px;">
+                        <div style="font-family:Inter,sans-serif;font-size:12px;min-width:180px;">
                             <b style="color:#1D9BF0;">${prop.propertyCode}</b> • <span style="color:#64748b;">${dayLabel}</span><br>
                             <b>Type:</b> ${prop.propertyType}<br>
                             <b>Owner:</b> ${prop.ownerPhone}<br>
                             ${prop.remark ? `<b>Remark:</b> ${prop.remark}<br>` : ''}
+                            ${photoHtml}
                         </div>
-                    `);
+                    `, { maxWidth: 220 });
                     marker.addTo(mapLayerGroup);
                 }
             });
@@ -795,7 +933,9 @@
                 legendEl.innerHTML = `<span class="text-slate-400">No recorded roads for "${activeDayFilter === 'ALL' ? 'All Days' : activeDayFilter}".</span>`;
             }
 
-            if (bounds.length > 0) {
+            if (latestCoords && !hasInitialMapZoom) {
+                refreshLiveAgentPointOnMap(true);
+            } else if (!latestCoords && bounds.length > 0) {
                 historyMap.fitBounds(bounds, { padding: [25, 25], maxZoom: 16 });
             }
         }
@@ -882,6 +1022,10 @@
             if (isTracking) return;
             isTracking = true;
             startLocationWatcher();
+            
+            refreshLiveAgentPointOnMap(true);
+            mapRefreshInterval = setInterval(() => refreshLiveAgentPointOnMap(false), 5000);
+
             sendGpsPing();
             trackingInterval = setInterval(sendGpsPing, 30000);
         }
@@ -891,6 +1035,10 @@
             if (trackingInterval) {
                 clearInterval(trackingInterval);
                 trackingInterval = null;
+            }
+            if (mapRefreshInterval) {
+                clearInterval(mapRefreshInterval);
+                mapRefreshInterval = null;
             }
         }
 
@@ -1029,7 +1177,7 @@
             reader.onload = function(e) {
                 const img = new Image();
                 img.onload = function() {
-                    // 1. Sharp 1024px image for Google Drive storage
+                    // Sharp 1024px (0.85 quality) for both Google Drive & crisp AI small-digit reading
                     const hdCanvas = document.createElement('canvas');
                     const hdMax = 1024;
                     let hdW = img.width, hdH = img.height;
@@ -1037,19 +1185,9 @@
                     hdCanvas.width = hdW;
                     hdCanvas.height = hdH;
                     hdCanvas.getContext('2d').drawImage(img, 0, 0, hdW, hdH);
-                    const hdDataUrl = hdCanvas.toDataURL('image/jpeg', 0.8);
+                    const hdDataUrl = hdCanvas.toDataURL('image/jpeg', 0.85);
                     currentPhotoBase64 = hdDataUrl.split(',')[1];
-
-                    // 2. Lightweight 640px image for fast OCR
-                    const fastCanvas = document.createElement('canvas');
-                    const fastMax = 640;
-                    let fW = img.width, fH = img.height;
-                    if (fW > fastMax) { fH *= fastMax / fW; fW = fastMax; }
-                    fastCanvas.width = fW;
-                    fastCanvas.height = fH;
-                    fastCanvas.getContext('2d').drawImage(img, 0, 0, fW, fH);
-                    const fastDataUrl = fastCanvas.toDataURL('image/jpeg', 0.65);
-                    currentFastOcrBase64 = fastDataUrl.split(',')[1];
+                    currentFastOcrBase64 = currentPhotoBase64;
 
                     document.getElementById('photo-preview').src = hdDataUrl;
                     document.getElementById('camera-placeholder').classList.add('hidden');
@@ -1119,7 +1257,7 @@
                                     body: JSON.stringify({
                                         contents: [{
                                             parts: [
-                                                { text: `Extract from rental sign: 1. Phone numbers separated by ' / '. 2. Property type ("Shophouse / Flat", "Villa", "Condo / Apartment", "Commercial / Office", "Warehouse / Land"). 3. Price/size note. Return JSON: {"phones":"","propertyType":"","summary":""}` },
+                                                { text: `Carefully inspect this Cambodian property sign photo (including small print, corners, or handwritten numbers). Extract: 1. All Cambodian phone numbers (starting with 01-09 or +855, 8 to 10 digits) separated by ' / '. 2. Property type. 3. Price/size note. Return JSON only: {"phones":"","propertyType":"","summary":""}` },
                                                 { inlineData: { mimeType: "image/jpeg", data: base64Image } }
                                             ]
                                         }],
@@ -1281,7 +1419,9 @@
                         ownerPhone,
                         propertyType,
                         location,
-                        remark
+                        remark,
+                        photoUrl: res.photoUrl || "",
+                        localPreviewUrl: "data:image/jpeg;base64," + currentPhotoBase64
                     });
                     renderHistoryOnMap();
                     renderRecentPropertiesList();
