@@ -1086,28 +1086,6 @@
             }
         }
 
-        function refreshLiveMapPosition() {
-            if (!currentAgent || !historyMap) return;
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(
-                    (pos) => {
-                        updateLocationUI(pos.coords.latitude, pos.coords.longitude, false);
-                        historyMap.setView([pos.coords.latitude, pos.coords.longitude], 17);
-                    },
-                    () => {
-                        if (latestCoords) {
-                            updateLiveAgentMarker(latestCoords.lat, latestCoords.lng);
-                            historyMap.setView([latestCoords.lat, latestCoords.lng], 17);
-                        }
-                    },
-                    { enableHighAccuracy: true, timeout: 4000, maximumAge: 3000 }
-                );
-            } else if (latestCoords) {
-                updateLiveAgentMarker(latestCoords.lat, latestCoords.lng);
-                historyMap.setView([latestCoords.lat, latestCoords.lng], 17);
-            }
-        }
-
         async function sendGpsPing() {
             if (!currentAgent || !isValidGasUrl(GAS_WEB_APP_URL)) return;
             if (!latestCoords) await fetchApproxIpLocation();
@@ -1452,6 +1430,52 @@
             }
         }
 
+        function matchPropertyTypeFromAI(aiTypeText) {
+            if (!aiTypeText) return;
+            const selectEl = document.getElementById('property-type');
+            const badge = document.getElementById('ai-type-badge');
+            if (!selectEl || selectEl.options.length === 0) return;
+
+            const target = String(aiTypeText).trim().toLowerCase();
+            const options = Array.from(selectEl.options);
+
+            // 1. Exact or substring match against dropdown options from param!A2:A20
+            let matchedOption = options.find(opt => opt.value.trim().toLowerCase() === target) ||
+                                options.find(opt => opt.value.toLowerCase().includes(target) || target.includes(opt.value.toLowerCase()));
+
+            // 2. Bilingual Khmer/English keyword fallback
+            if (!matchedOption) {
+                const keywordGroups = [
+                    /ផ្ទះល្វែង|ផ្ទះអាជីវកម្ម|shophouse|flat|townhouse|house/,
+                    /វីឡា|villa/,
+                    /ខុនដូ|អាផាតមិន|condo|apartment/,
+                    /ការិយាល័យ|ហាង|office|commercial|shop/,
+                    /ឃ្លាំង|រោងចក្រ|warehouse|factory/,
+                    /ដី|land|lot/
+                ];
+                for (const rx of keywordGroups) {
+                    if (rx.test(target)) {
+                        matchedOption = options.find(opt => rx.test(opt.value.toLowerCase()));
+                        if (matchedOption) break;
+                    }
+                }
+            }
+
+            if (matchedOption && matchedOption.value) {
+                selectEl.value = matchedOption.value;
+                if (badge) badge.classList.remove('hidden');
+            }
+        }
+
+        function hasRecognizedScanData(data) {
+            if (!data) return false;
+            return Boolean(
+                (data.phones && String(data.phones).trim()) ||
+                (data.listingTypes && String(data.listingTypes).trim()) ||
+                (data.propertyType && String(data.propertyType).trim())
+            );
+        }
+
         function setPipelineNotice(tierLabel, detailText, variant = "info") {
             const errorBox = document.getElementById('ai-error-box');
             const noticeIcon = document.getElementById('ai-notice-icon');
@@ -1525,24 +1549,26 @@
                         })
                     });
                     const json = await res.json();
-                    if (json.status === 'success' && json.data) {
+                    if (json.status === 'success' && json.data && hasRecognizedScanData(json.data)) {
                         aiResult = json.data;
                         modelUsed = json.modelUsed || "";
                         executedTier = json.tier || (modelUsed.toLowerCase().includes("llama")
                             ? `Tier 2: Groq Vision AI (${modelUsed})`
                             : `Tier 1: Google Gemini Vision (${modelUsed || "gemini"})`);
                     } else {
-                        throw new Error(json.message || "Cloud AI busy");
+                        throw new Error(json.message || "Tier 1 & Tier 2 could not extract sign data");
                     }
                 } else {
                     throw new Error("Server URL missing");
                 }
 
+                // Stop immediately once Tier 1 or Tier 2 recognizes the photo — do NOT continue to Tier 3
+                clearTimeout(tier2Timer);
                 applyScanResults(aiResult);
-                setPipelineNotice(executedTier, "Signboard & building analysis completed.", "success");
+                setPipelineNotice(executedTier, "Recognized — stopped pipeline (Tier 3 skipped).", "success");
             } catch (cloudErr) {
                 clearTimeout(tier2Timer);
-                setPipelineNotice("Tier 3: Offline Khmer + English OCR", "Cloud AI unavailable — running on-device Tesseract OCR...", "warning");
+                setPipelineNotice("Tier 3: Offline Khmer + English OCR", "Tier 1 & Tier 2 did not recognize — running on-device Tesseract OCR...", "warning");
                 try {
                     const fallbackResult = await runOnDeviceOcrFallback(base64Image);
                     applyScanResults(fallbackResult);
@@ -1556,6 +1582,28 @@
                 clearTimeout(tier2Timer);
                 clearTimeout(timeoutId);
                 overlay.classList.add('hidden');
+            }
+        }
+
+        function applyScanResults(data) {
+            if (!data) return;
+            try {
+                if (data.phones) {
+                    document.getElementById('owner-phone').value = data.phones;
+                    document.getElementById('ai-badge').classList.remove('hidden');
+                    showToast("Phone number detected!", "success");
+                }
+                if (data.listingTypes) {
+                    applyListingTypesFromAI(data.listingTypes);
+                }
+                if (data.propertyType) {
+                    matchPropertyTypeFromAI(data.propertyType);
+                }
+                if (data.summary && !document.getElementById('agent-remark').value.trim()) {
+                    document.getElementById('agent-remark').value = data.summary;
+                }
+            } catch (uiErr) {
+                console.warn("UI apply warning:", uiErr);
             }
         }
 
