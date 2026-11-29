@@ -432,17 +432,16 @@
         function isValidGasUrl(url) {
             return Boolean(
                 url &&
-                url.startsWith("https://script.google.com/macros/s/") &&
-                !url.includes("YOUR_GOOGLE_APPS_SCRIPT") &&
-                !url.includes("xxxxx")
+                url.trim().startsWith("https://script.google.com/macros/s/") &&
+                !url.includes("YOUR_GOOGLE_APPS_SCRIPT")
             );
         }
 
         // Load configured URL (ignores placeholder URLs)
         const storedGasUrl = localStorage.getItem('goocambodia_gas_url') || "";
         let GAS_WEB_APP_URL = isValidGasUrl(storedGasUrl)
-            ? storedGasUrl
-            : (isValidGasUrl(APP_CONFIG.GAS_WEB_APP_URL) ? APP_CONFIG.GAS_WEB_APP_URL : "");
+            ? storedGasUrl.trim()
+            : (isValidGasUrl(APP_CONFIG.GAS_WEB_APP_URL) ? APP_CONFIG.GAS_WEB_APP_URL.trim() : "");
         let GEMINI_API_KEY = localStorage.getItem('goocambodia_gemini_key') || APP_CONFIG.GEMINI_API_KEY || "";
         let GROQ_API_KEY = localStorage.getItem('goocambodia_groq_key') || APP_CONFIG.GROQ_API_KEY || "";
         
