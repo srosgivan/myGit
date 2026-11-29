@@ -358,8 +358,29 @@
                             <p id="gps-helper-text" class="hidden text-[11px] text-amber-600 mt-1"></p>
                         </div>
 
+                        <!-- Listing Type Checkboxes: លក់ (For Sale) & ជួល (For Rent) -->
                         <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">Property Type <span class="text-rose-500">*</span></label>
+                            <label class="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
+                                <span>ប្រភេទប្រកាស (លក់ / ជួល) <span class="text-rose-500">*</span></span>
+                                <span id="ai-listing-badge" class="hidden text-[11px] text-emerald-600 font-medium"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Selected</span>
+                            </label>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <label class="flex items-center gap-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:border-[#1D9BF0] transition select-none">
+                                    <input type="checkbox" id="listing-sale" value="លក់" class="w-4 h-4 rounded border-slate-300 text-[#1D9BF0] focus:ring-[#1D9BF0]">
+                                    <span class="text-sm font-bold text-slate-800">លក់ <span class="text-xs font-normal text-slate-500">(For Sale)</span></span>
+                                </label>
+                                <label class="flex items-center gap-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer hover:border-[#1D9BF0] transition select-none">
+                                    <input type="checkbox" id="listing-rent" value="ជួល" checked class="w-4 h-4 rounded border-slate-300 text-[#1D9BF0] focus:ring-[#1D9BF0]">
+                                    <span class="text-sm font-bold text-slate-800">ជួល <span class="text-xs font-normal text-slate-500">(For Rent)</span></span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1">
+                                <span>Property Type <span class="text-rose-500">*</span></span>
+                                <span id="ai-type-badge" class="hidden text-[11px] text-emerald-600 font-medium"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Selected</span>
+                            </label>
                             <select id="property-type" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1D9BF0] focus:bg-white">
                                 <option value="">Loading property types...</option>
                             </select>
@@ -398,7 +419,7 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbyokm7q_7t9evhlHTVPeNUvdKy10ZtiOZBfxU0p8hrNSrULhJLez9X3qbMR0OEXMnX0/exec",
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbw0QSIaRbikEcE8Rt29AZaO4CUZ4P1TjADiJ5lWaN9etI6aVzgbHpdUUd2mBR4abPpD/exec",
             GEMINI_API_KEY: "" // Optional: leave blank to use the key inside Code.gs
         };
 
@@ -1394,7 +1415,65 @@
             document.getElementById('photo-preview-container').classList.add('hidden');
             document.getElementById('camera-placeholder').classList.remove('hidden');
             document.getElementById('ai-badge').classList.add('hidden');
+            document.getElementById('ai-listing-badge').classList.add('hidden');
+            document.getElementById('ai-type-badge').classList.add('hidden');
             setAiError(null);
+        }
+
+        function applyListingTypesFromAI(listingTypesRaw) {
+            if (!listingTypesRaw) return false;
+            const text = Array.isArray(listingTypesRaw) ? listingTypesRaw.join(" ") : String(listingTypesRaw);
+            const lower = text.toLowerCase();
+            const isSale = text.includes("លក់") || lower.includes("sale") || lower.includes("sell");
+            const isRent = text.includes("ជួល") || lower.includes("rent") || lower.includes("lease");
+
+            if (isSale || isRent) {
+                document.getElementById('listing-sale').checked = isSale;
+                document.getElementById('listing-rent').checked = isRent;
+                document.getElementById('ai-listing-badge').classList.remove('hidden');
+                return true;
+            }
+            return false;
+        }
+
+        function matchPropertyTypeFromAI(aiType) {
+            if (!aiType) return false;
+            const select = document.getElementById('property-type');
+            const target = String(aiType).trim().toLowerCase();
+
+            // 1. Exact or substring match against loaded param!A2:A20 options
+            for (let i = 0; i < select.options.length; i++) {
+                const optVal = select.options[i].value.toLowerCase();
+                const optText = select.options[i].text.toLowerCase();
+                if (optVal && (optVal.includes(target) || target.includes(optVal) || optText.includes(target) || target.includes(optText))) {
+                    select.selectedIndex = i;
+                    document.getElementById('ai-type-badge').classList.remove('hidden');
+                    return true;
+                }
+            }
+
+            // 2. Bilingual Khmer <-> English keyword fallback matching
+            const keywordGroups = [
+                ["shophouse", "flat", "ផ្ទះល្វែង", "ផ្ទះ"],
+                ["villa", "វីឡា"],
+                ["condo", "apartment", "ខុនដូ", "អាផាតមិន"],
+                ["commercial", "office", "ការិយាល័យ", "អគារ"],
+                ["warehouse", "land", "ឃ្លាំង", "ដី"]
+            ];
+
+            for (const group of keywordGroups) {
+                if (group.some(kw => target.includes(kw))) {
+                    for (let i = 0; i < select.options.length; i++) {
+                        const optCombined = (select.options[i].value + " " + select.options[i].text).toLowerCase();
+                        if (group.some(kw => optCombined.includes(kw))) {
+                            select.selectedIndex = i;
+                            document.getElementById('ai-type-badge').classList.remove('hidden');
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
         }
 
         async function analyzeSignWithAI(base64Image) {
@@ -1403,7 +1482,7 @@
             const MAX_SCAN_MS = 20000; // Strict 20-second maximum limit
             
             overlay.classList.remove('hidden');
-            document.getElementById('scan-status-title').textContent = "Scanning Sign Phone Number...";
+            document.getElementById('scan-status-title').textContent = "Scanning Sign Details...";
             setAiError(null);
 
             const startTime = performance.now();
@@ -1417,6 +1496,13 @@
             const runExtractionPipeline = async () => {
                 let extracted = null;
                 let sourceTag = "AI";
+
+                // Pass available Property Type options so Gemini picks the exact matching option
+                const selectEl = document.getElementById('property-type');
+                const availableTypes = Array.from(selectEl.options)
+                    .map(o => o.value)
+                    .filter(v => v !== "")
+                    .join(", ");
 
                 try {
                     if (GEMINI_API_KEY) {
@@ -1434,11 +1520,16 @@
                                     body: JSON.stringify({
                                         contents: [{
                                             parts: [
-                                                { text: `Carefully inspect this Cambodian property sign photo (including small print, corners, or handwritten numbers). Extract: 1. All Cambodian phone numbers (starting with 01-09 or +855, 8 to 10 digits) separated by ' / '. 2. Property type. 3. Price/size note. Return JSON only: {"phones":"","propertyType":"","summary":""}` },
+                                                { text: `Carefully inspect this Cambodian property sign photo (including Khmer & English text, small print, corners, or handwritten numbers). Extract:
+1. All Cambodian phone numbers (starting with 01-09 or +855, 8 to 10 digits) separated by ' / '.
+2. Listing purpose ("លក់" if For Sale / លក់, "ជួល" if For Rent / ជួល, or "លក់ / ជួល" if both are shown on the sign).
+3. Property type matching one of: [${availableTypes || "Shophouse / Flat, Villa, Condo / Apartment, Commercial / Office, Warehouse / Land"}].
+4. Brief price/size note.
+Return JSON only: {"phones":"","listingTypes":"","propertyType":"","summary":""}` },
                                                 { inlineData: { mimeType: "image/jpeg", data: base64Image } }
                                             ]
                                         }],
-                                        generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 300 }
+                                        generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 350 }
                                     })
                                 });
                                 const result = await response.json();
@@ -1464,7 +1555,8 @@
                             headers: { "Content-Type": "text/plain;charset=utf-8" },
                             body: JSON.stringify({
                                 action: "analyzeSign",
-                                photoBase64: base64Image
+                                photoBase64: base64Image,
+                                availablePropertyTypes: availableTypes
                             })
                         });
                         const resJson = await res.json();
@@ -1508,20 +1600,18 @@
                     const badge = document.getElementById('ai-badge');
                     badge.innerHTML = `<i class="fa-solid fa-check-circle"></i> ${sourceTag} (${elapsedSec}s)`;
                     badge.classList.remove('hidden');
-                    showToast(`Phone extracted in ${elapsedSec}s!`, "success");
+                    showToast(`Sign details extracted in ${elapsedSec}s!`, "success");
                 } else {
                     setAiError("Could not detect a phone number clearly on the sign. Please enter the phone number manually below.");
                     document.getElementById('owner-phone').focus();
                 }
 
+                if (extracted && extracted.listingTypes) {
+                    applyListingTypesFromAI(extracted.listingTypes);
+                }
+
                 if (extracted && extracted.propertyType) {
-                    const select = document.getElementById('property-type');
-                    for (let i = 0; i < select.options.length; i++) {
-                        if (select.options[i].value.toLowerCase().includes(extracted.propertyType.toLowerCase())) {
-                            select.selectedIndex = i;
-                            break;
-                        }
-                    }
+                    matchPropertyTypeFromAI(extracted.propertyType);
                 }
 
                 if (extracted && extracted.summary && !document.getElementById('agent-remark').value) {
@@ -1560,6 +1650,16 @@
                 return;
             }
 
+            const selectedListings = [];
+            if (document.getElementById('listing-sale').checked) selectedListings.push("លក់");
+            if (document.getElementById('listing-rent').checked) selectedListings.push("ជួល");
+
+            if (selectedListings.length === 0) {
+                showToast("Please select at least one option: លក់ or ជួល.", "error");
+                return;
+            }
+
+            const listingType = selectedListings.join(" / ");
             const ownerPhone = document.getElementById('owner-phone').value.trim();
             const location = document.getElementById('property-location').value.trim();
             const propertyType = document.getElementById('property-type').value;
@@ -1574,6 +1674,7 @@
                 agentId: currentAgent.agentId,
                 agentName: currentAgent.fullName || currentAgent.username,
                 ownerPhone,
+                listingType,
                 propertyType,
                 location,
                 remark,
@@ -1594,7 +1695,8 @@
                         propertyCode: assignedCode,
                         timestamp: new Date().toISOString(),
                         ownerPhone,
-                        propertyType,
+                        listingType,
+                        propertyType: `${listingType} • ${propertyType}`,
                         location,
                         remark,
                         photoUrl: res.photoUrl || "",
@@ -1608,6 +1710,8 @@
                     resetPhoto();
                     document.getElementById('owner-phone').value = "";
                     document.getElementById('agent-remark').value = "";
+                    document.getElementById('listing-sale').checked = false;
+                    document.getElementById('listing-rent').checked = true;
                     fetchSingleLocation(false);
                 } else {
                     throw new Error(res.message || "Submission failed");
