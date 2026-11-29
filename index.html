@@ -609,13 +609,6 @@
                 window.location.reload();
             }, 300);
         }
-                } catch (e) {
-                    localStorage.removeItem('goocambodia_logged_in_agent');
-                }
-            }
-
-            fetchSingleLocation(false);
-        };
 
         function checkServerConfig() {
             const warn = document.getElementById('connection-warning');
