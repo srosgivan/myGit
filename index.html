@@ -430,10 +430,12 @@
         };
 
         function isValidGasUrl(url) {
-            return Boolean(
-                url &&
-                url.trim().startsWith("https://script.google.com/macros/s/") &&
-                !url.includes("YOUR_GOOGLE_APPS_SCRIPT")
+            if (!url) return false;
+            const trimmed = String(url).trim();
+            return (
+                trimmed.startsWith("https://script.google.com/") &&
+                trimmed.endsWith("/exec") &&
+                !trimmed.includes("YOUR_GOOGLE_APPS_SCRIPT")
             );
         }
 
@@ -779,6 +781,10 @@
             const url = document.getElementById('gas-url-input').value.trim();
             const key = document.getElementById('gemini-key-input').value.trim();
             const groq = document.getElementById('groq-key-input').value.trim();
+            if (url && !isValidGasUrl(url)) {
+                showToast("URL must start with https://script.google.com/ and end with /exec", "error");
+                return;
+            }
             localStorage.setItem('goocambodia_gas_url', url);
             localStorage.setItem('goocambodia_gemini_key', key);
             localStorage.setItem('goocambodia_groq_key', groq);
@@ -787,7 +793,7 @@
             GROQ_API_KEY = groq;
             checkServerConfig();
             toggleSettings();
-            showToast("Configuration saved!", "success");
+            showToast("Configuration saved! You can Sign In now.", "success");
             if (currentAgent) {
                 loadPropertyTypes();
                 loadAgentHistory(true);
@@ -818,7 +824,7 @@
 
             if (!isValidGasUrl(GAS_WEB_APP_URL)) {
                 toggleSettings();
-                showToast("Please paste your Google Apps Script Web App URL first.", "error");
+                showToast("Step 1: Paste your Google Apps Script /exec URL and click Save Configuration.", "error");
                 return;
             }
 
@@ -826,9 +832,10 @@
             btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verifying...`;
 
             try {
-                const loginLocation = document.getElementById('property-location').value || "";
+                const loginLocation = document.getElementById('property-location')?.value || "";
                 const res = await fetch(GAS_WEB_APP_URL, {
                     method: 'POST',
+                    redirect: 'follow',
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                     body: JSON.stringify({
                         action: 'login',
@@ -837,7 +844,13 @@
                         location: loginLocation
                     })
                 });
-                const data = await res.json();
+                const rawText = await res.text();
+                let data;
+                try {
+                    data = JSON.parse(rawText);
+                } catch (parseErr) {
+                    throw new Error("Server returned HTML instead of JSON. Make sure Web App is deployed with 'Who has access: Anyone'.");
+                }
 
                 if (data.status === 'success') {
                     if (rememberMe) {
@@ -848,7 +861,7 @@
                     showToast(data.message || "Invalid username or password", "error");
                 }
             } catch (err) {
-                showToast("Connection error. Check Web App URL & 'Anyone' permission.", "error");
+                showToast(err.message || "Connection error. Check Web App URL & 'Anyone' permission.", "error");
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = `<span>Sign In</span><i class="fa-solid fa-arrow-right"></i>`;
