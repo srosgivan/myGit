@@ -114,7 +114,7 @@
                     </svg>
                 </div>
                 <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">Goo Cambodia Agent App</h1>
-                <p class="text-sm text-slate-500 mt-1">Field Tracking & Property Sign Scanner</p>
+                <p class="text-sm text-slate-500 mt-1">Field Tracking & Property Sign Scanner 2</p>
             </div>
 
             <div id="connection-warning" class="hidden mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
@@ -1491,6 +1491,63 @@
             return recognizedAnything;
         }
 
+        async function runGroqTier2Vision(availableTypes) {
+            if (!GROQ_API_KEY || GROQ_API_KEY === "YOUR_GROQ_API_KEY_HERE") {
+                throw new Error("Groq API key not configured");
+            }
+            const tierPill = document.getElementById('scan-tier-pill');
+            const statusTitle = document.getElementById('scan-status-title');
+            if (tierPill) tierPill.textContent = "Tier 2 • Groq Llama 4 Vision";
+            if (statusTitle) statusTitle.textContent = "Tier 2: Analyzing with Groq Vision...";
+
+            const prompt = `You are a Cambodian real estate OCR & vision AI reading Khmer + English property signs and buildings.
+Return valid JSON only with keys:
+- "rawKhmerText": exact text seen on sign (e.g. "តូបជួល 010 369000")
+- "phones": Cambodian phone numbers separated by " / "
+- "listingTypes": "លក់" (For Sale), "ជួល" (For Rent — including តូបជួល/ផ្ទះជួល/ដីជួល), or "លក់ / ជួល"
+- "propertyType": best match from [${availableTypes}] (note: តូប = Commercial / Office / Shop)
+- "summary": brief note of sign text
+
+JSON only: {"rawKhmerText":"","phones":"","listingTypes":"","propertyType":"","summary":""}`;
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+            try {
+                const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    method: "POST",
+                    signal: controller.signal,
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer " + GROQ_API_KEY.trim()
+                    },
+                    body: JSON.stringify({
+                        model: "meta-llama/llama-4-scout-17b-16e-instruct",
+                        temperature: 0.1,
+                        max_tokens: 400,
+                        response_format: { type: "json_object" },
+                        messages: [{
+                            role: "user",
+                            content: [
+                                { type: "text", text: prompt },
+                                { type: "image_url", image_url: { url: "data:image/jpeg;base64," + currentPhotoBase64 } }
+                            ]
+                        }]
+                    })
+                });
+                clearTimeout(timeoutId);
+                const json = await res.json();
+                if (!res.ok || json.error) {
+                    throw new Error(json.error?.message || "Groq API error");
+                }
+                const content = json.choices?.[0]?.message?.content;
+                return extractCleanJson(content);
+            } catch (err) {
+                clearTimeout(timeoutId);
+                throw err;
+            }
+        }
+
         async function analyzeSignWithAI() {
             if (!currentPhotoBase64) return;
 
@@ -1501,7 +1558,7 @@
 
             overlay.classList.remove('hidden');
             tierPill.textContent = "Tier 1 • Google Gemini Vision";
-            statusTitle.textContent = "Scanning Sign & Building...";
+            statusTitle.textContent = "Tier 1: Scanning Sign & Building...";
 
             const startTime = Date.now();
             const timerInterval = setInterval(() => {
@@ -1516,10 +1573,12 @@
                 .join(" | ");
 
             try {
-                // TIER 1 & TIER 2: Cloud Vision AI (Gemini Primary -> Groq Failover via Code.gs)
+                // =========================================================
+                // TIER 1: Google Gemini Vision (via Google Apps Script)
+                // =========================================================
                 if (isValidGasUrl(GAS_WEB_APP_URL)) {
                     const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 16000);
+                    const timeoutId = setTimeout(() => controller.abort(), 10000);
 
                     try {
                         const res = await fetch(GAS_WEB_APP_URL, {
@@ -1540,15 +1599,32 @@
                             const ok = applyScanResults(json.data, usedTier);
                             if (ok) {
                                 showToast(`Recognized via ${usedTier}`, "success");
-                                return; // Strict early exit: never run Tier 3 if Tier 1 or Tier 2 succeeded
+                                return; // Strict early exit: stop if Tier 1 succeeded
                             }
                         }
-                    } catch (cloudErr) {
+                    } catch (tier1Err) {
                         clearTimeout(timeoutId);
                     }
                 }
 
+                // =========================================================
+                // TIER 2: Groq Llama 4 Vision (Direct Fast Failover)
+                // =========================================================
+                try {
+                    const groqData = await runGroqTier2Vision(availableTypes);
+                    const tier2Label = "Tier 2: Groq Llama 4 Vision";
+                    const ok2 = applyScanResults(groqData, tier2Label);
+                    if (ok2) {
+                        showToast(`Recognized via ${tier2Label}`, "success");
+                        return; // Strict early exit: stop if Tier 2 succeeded
+                    }
+                } catch (tier2Err) {
+                    // Proceed to Tier 3 only if Tier 2 also failed or returned empty
+                }
+
+                // =========================================================
                 // TIER 3: Offline Khmer + English OCR Fallback (Tesseract.js)
+                // =========================================================
                 const ocrData = await runOnDeviceOcrFallback(currentFastOcrBase64 || currentPhotoBase64);
                 const ocrOk = applyScanResults(ocrData, "Tier 3: Offline Khmer + English OCR");
                 if (ocrOk) {
