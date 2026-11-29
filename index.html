@@ -424,7 +424,7 @@
         // PRODUCTION CONFIGURATION (PASTE YOUR DEPLOYED APPS SCRIPT WEB APP URL HERE)
         // =========================================================================
         const APP_CONFIG = {
-            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbx9NwbGqsvNMFOzvKFX_5yXzTnF0cLYC0k0EV4xlwoxwE2YwZcJTErHqjl_FAAGfAaD/exec",
+            GAS_WEB_APP_URL: "https://script.google.com/macros/s/AKfycbxyR62KvXmuz2McuKeBQAyTDV-ZtdGx5VCve5iU-iRVAEVe435Xz-W2YzCHU4-oEf2r/exec",
             GEMINI_API_KEY: "", // Optional: leave blank to use the key inside Code.gs
             GROQ_API_KEY: "gsk_jksG6SyhEGtxxxxxxx"
         };
@@ -1485,15 +1485,18 @@
         }
 
         function applyListingTypesFromAI(listingTypesRaw) {
+            const saleBox = document.getElementById('listing-sale');
+            const rentBox = document.getElementById('listing-rent');
+            const badge = document.getElementById('ai-listing-badge');
+
             if (!listingTypesRaw) return false;
             const text = Array.isArray(listingTypesRaw) ? listingTypesRaw.join(" ") : String(listingTypesRaw);
-            const hasSale = /លក់|sale|sell/i.test(text);
-            const hasRent = /ជួល|rent|lease/i.test(text);
+            const hasSale = /លក់|sale|sell|for\s*sale/i.test(text);
+            const hasRent = /ជួល|rent|lease|for\s*rent|to\s*let/i.test(text);
 
             if (hasSale || hasRent) {
-                document.getElementById('listing-sale').checked = hasSale;
-                document.getElementById('listing-rent').checked = hasRent;
-                const badge = document.getElementById('ai-listing-badge');
+                saleBox.checked = hasSale;
+                rentBox.checked = hasRent;
                 if (badge) badge.classList.remove('hidden');
                 return true;
             }
@@ -1508,26 +1511,32 @@
             const select = document.getElementById('property-type');
             let matchedIndex = -1;
 
+            // 1. Direct exact or substring match against dropdown options (from param!A2:A20)
             for (let i = 0; i < select.options.length; i++) {
-                const optText = select.options[i].value.toLowerCase();
-                if (optText === aiType || optText.includes(aiType) || aiType.includes(optText)) {
+                const optVal = select.options[i].value.toLowerCase();
+                const optLabel = select.options[i].text.toLowerCase();
+                if (!optVal) continue;
+                if (optVal === aiType || optVal.includes(aiType) || aiType.includes(optVal) ||
+                    optLabel.includes(aiType) || aiType.includes(optLabel)) {
                     matchedIndex = i;
                     break;
                 }
             }
 
+            // 2. Bilingual Khmer + English semantic fallback matching
             if (matchedIndex === -1) {
                 const keywordMap = [
-                    { keys: ["shophouse", "flat", "ផ្ទះល្វែង", "house", "ផ្ទះ"], match: ["shophouse", "flat", "ផ្ទះ"] },
-                    { keys: ["villa", "វីឡា"], match: ["villa", "វីឡា"] },
-                    { keys: ["condo", "apartment", "ខុនដូ", "room", "បន្ទប់"], match: ["condo", "apartment", "ខុនដូ", "room"] },
-                    { keys: ["office", "commercial", "ការិយាល័យ", "shop", "ហាង"], match: ["commercial", "office", "ការិយាល័យ"] },
-                    { keys: ["warehouse", "land", "ឃ្លាំង", "ដី"], match: ["warehouse", "land", "ឃ្លាំង", "ដី"] }
+                    { keys: ["shophouse", "flat", "townhouse", "ផ្ទះល្វែង", "ផ្ទះអាជីវកម្ម", "house", "ផ្ទះ"], match: ["shophouse", "flat", "townhouse", "ផ្ទះល្វែង", "ផ្ទះ"] },
+                    { keys: ["villa", "វីឡា", "mansion"], match: ["villa", "វីឡា"] },
+                    { keys: ["condo", "apartment", "ខុនដូ", "អាផាតមិន", "room", "បន្ទប់"], match: ["condo", "apartment", "ខុនដូ", "អាផាតមិន", "បន្ទប់"] },
+                    { keys: ["office", "commercial", "ការិយាល័យ", "shop", "ហាង", "building", "អគារ"], match: ["commercial", "office", "ការិយាល័យ", "ហាង", "អគារ"] },
+                    { keys: ["warehouse", "factory", "ឃ្លាំង", "រោងចក្រ"], match: ["warehouse", "ឃ្លាំង", "land", "ដី"] },
+                    { keys: ["land", "lot", "ដី", "ដីឡូតិ៍"], match: ["land", "ដី", "warehouse", "ឃ្លាំង"] }
                 ];
                 for (const group of keywordMap) {
                     if (group.keys.some(k => aiType.includes(k))) {
                         for (let i = 0; i < select.options.length; i++) {
-                            const optText = select.options[i].value.toLowerCase();
+                            const optText = (select.options[i].value + " " + select.options[i].text).toLowerCase();
                             if (group.match.some(m => optText.includes(m))) {
                                 matchedIndex = i;
                                 break;
@@ -1553,7 +1562,10 @@
             const MAX_SCAN_MS = 20000; // Strict 20-second maximum limit
             
             overlay.classList.remove('hidden');
-            document.getElementById('scan-status-title').textContent = "Scanning Sign Details...";
+            document.getElementById('scan-status-title').textContent = "Scanning Sign & Property...";
+            document.getElementById('ai-badge').classList.add('hidden');
+            document.getElementById('ai-listing-badge').classList.add('hidden');
+            document.getElementById('ai-type-badge').classList.add('hidden');
             setAiError(null);
 
             const startTime = performance.now();
@@ -1570,17 +1582,19 @@
 
                 // Pass available Property Type options so AI picks the exact matching option
                 const selectEl = document.getElementById('property-type');
-                const availableTypes = Array.from(selectEl.options)
+                const availableTypesList = Array.from(selectEl.options)
                     .map(o => o.value)
-                    .filter(v => v !== "")
-                    .join(", ");
+                    .filter(v => v !== "");
+                const availableTypes = availableTypesList.join(" | ");
 
-                const visionPrompt = `Carefully inspect this Cambodian property sign photo (including Khmer & English text, small print, corners, or handwritten numbers). Extract:
-1. All Cambodian phone numbers (starting with 01-09 or +855, 8 to 10 digits) separated by ' / '.
-2. Listing purpose ("លក់" if For Sale / លក់, "ជួល" if For Rent / ជួល, or "លក់ / ជួល" if both are shown on the sign).
-3. Property type matching one of: [${availableTypes || "Shophouse / Flat, Villa, Condo / Apartment, Commercial / Office, Warehouse / Land"}].
-4. Brief price/size note.
-Return JSON only: {"phones":"","listingTypes":"","propertyType":"","summary":""}`;
+                const visionPrompt = `You are a Cambodian real estate AI assistant analyzing a photo of a property sign and the building/land behind it.
+Inspect BOTH the sign text (Khmer & English) AND the visible building/land in the photo, and return a JSON object with these exact keys:
+1. "phones": All Cambodian phone numbers on the sign (starting with 01-09 or +855, 8 to 10 digits) separated by " / ".
+2. "listingTypes": Look for Khmer "លក់" (For Sale) or "ជួល" (For Rent) or "លក់/ជួល" on the sign. Return "លក់", "ជួល", or "លក់ / ជួល". (If the sign only shows a phone number on a building/shopfront without text, default to "ជួល").
+3. "propertyType": Choose the SINGLE best matching value from this exact list: [${availableTypes || "Shophouse / Flat | Villa | Condo / Apartment | Commercial / Office | Warehouse / Land"}] based on the building/land visible in the photo or text on the sign. You MUST return one of the exact strings from that list.
+4. "summary": Brief price, size, or sign note in Khmer or English if visible.
+
+Return ONLY valid JSON: {"phones":"","listingTypes":"","propertyType":"","summary":""}`;
 
                 try {
                     if (GEMINI_API_KEY || GROQ_API_KEY) {
